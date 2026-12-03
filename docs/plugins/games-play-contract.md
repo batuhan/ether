@@ -109,10 +109,12 @@ parent's WindowProxy and the launch's `parentOrigin` and targets that
 exact origin for replies. Native hosts expose the same message shapes
 through their WebView bridge and restrict navigation to the player URL.
 
-Every message is `{protocol:"ether.games",version:1,type,nonce?,id?,payload?}`.
+Every message is JSON text encoding
+`{protocol:"ether.games",version:1,type,nonce?,id?,payload?}`. On web, send the
+serialized string as the `postMessage` data.
 After `hello`, the nonce is required. Parent commands carry a unique
 string `id` and receive `ack` or `error` with the same `id`. Commands are
-`init`, `pause`, `resume`, `captureState` (`{slot}`),
+`init` (optional `{muted:true}`), `pause`, `resume`, `captureState` (`{slot}`),
 `loadState` (`{slot}`), `renew` (the new descriptor) and `quit`.
 The player emits `ready` when it can play, `quit` after its final save
 flush attempt, and `error` with `{code,message}` whenever an operation
@@ -189,7 +191,8 @@ On 412 the client should keep its unsaved bytes, read the current ETag
 and show that another device changed the save. An explicit overwrite
 uses the newly observed ETag. An automatic retry must not overwrite the
 other device's save. For a delete conflict, reread before confirming
-the deletion again.
+the deletion again. A viewer-confirmed overwrite in the player sends
+`overwrite: true` alongside the original command payload.
 
 ## Phone controllers
 
