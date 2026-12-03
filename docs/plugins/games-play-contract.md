@@ -3,7 +3,10 @@
 Target Ether 0.3.31. The plugin ID is `org.ether.games`. The library
 has kind key `games`, experience `games` and levels `system → game`.
 Detect the library by `experience: "games"` in Vela's library response.
-Use normal library, item and children APIs for browsing. Play is a Vela
+Use normal library, item and children APIs for browsing. In search and direct
+title opens, `media.role` is `system` for containers and `game` for leaves.
+`canPlay` describes standard media playback; launchable leaves use the
+launch endpoint. Play is a Vela
 and browser action. Plex, Jellyfin and Emby receive browseable entries
 with metadata and posters without playable media sources.
 
@@ -31,7 +34,7 @@ keys and scalar values for the selected core.
 ```json
 {
   "version": 1,
-  "titleId": "pk:org.ether.games:games:gb-example",
+  "titleId": "00000000000000017a00000000000001",
   "system": "gb",
   "core": "gambatte",
   "romUrl": "https://ether.example/prefix/vela/v0/launch/TICKET/rom",
@@ -49,7 +52,7 @@ keys and scalar values for the selected core.
     "compatibilityKey": "4.2.3:gambatte:ROM-CONTENT-IDENTITY"
   },
   "controller": {
-    "players": 2,
+    "players": 1,
     "buttons": ["Up","Down","Left","Right","A","B","Start","Select"],
     "analog": false,
     "touchscreen": false
@@ -70,8 +73,9 @@ The title launcher returns absolute URLs with Ether's externally visible
 origin and forwarded path prefix, using Ether's trusted proxy policy.
 Treat every URL as opaque except for appending a runtime relative path
 to `dataUrl`, or replacing `{slot}` with a decimal integer. Navigate to
-`playerUrl` without headers. Its HTML bootstraps this same descriptor and
-loads the plugin's player JS from Ether. Supply `core` as `EJS_core`,
+`playerUrl` without headers. Its HTML bootstraps the descriptor as `window.ETHER_LAUNCH`, sets
+`window.ETHER_PARENT_ORIGIN` to the authorized parent or an empty string,
+and loads the player module with `#game` as the mount point. Supply `core` as `EJS_core`,
 `romUrl` as `EJS_gameUrl`, and `dataUrl` as `EJS_pathtodata`. The player
 uses the supplied BIOS filename and URL (EmulatorJS uses a single BIOS URL
 per launch, which may be a bundle when the core requires multiple files).
@@ -218,8 +222,10 @@ and the usual ws/wss equivalent. The host accepts an opaque Origin
 `{"type":"reserved","slot":2,"url":"https://ether.example/prefix/vela/v0/pad/PAIRING_TOKEN"}`.
 It can send `{"type":"revoke","slot":2}` to release the slot. The player
 frame forwards the reserved URL to Vela's QR overlay over the existing
-bridge. The public pair-token URL serves the same pad bundle and socket
-at `/pad/PAIRING_TOKEN/socket` under the same API prefix. A phone socket
+bridge. The pair-token URL redirects to a trailing slash on both transports so
+relative `pad.js`, `pad.css` and `socket` stay inside its scope. The Ether
+relay serves the page in a CSP sandbox and accepts its opaque Origin
+(`null`) at `/pad/PAIRING_TOKEN/socket` under the same API prefix. A phone socket
 has access only to its own controller slot. Closing the host channel
 releases every slot and invalidates all pairings. On launch renewal the
 frame uses a new host socket before showing new pairing URLs. Clients
@@ -234,7 +240,10 @@ the token. The phone sends only input as shown below. The relay forwards
 the same event with a server-assigned `slot` field. The host emits
 `{"type":"joined","slot":2}` and `{"type":"left","slot":2}` to the
 frame as phones connect and disconnect. LAN hosts forward the same
-assigned events using the `controllerInput` bridge command. Optional
+assigned events using the `controllerInput` bridge command. For the relay, the parent uses
+`reserveController` and `revokeController` with `{slot}`. The frame emits
+`controllerReserved` with `{slot,url}` and `controllerJoined` or
+`controllerLeft` with `{slot}`. Optional
 `{"type":"haptic","durationMs":30}` messages from the host request a
 short vibration on supporting phones. The pad uses pointer IDs for
 multitouch, releases on cancellation, and presents a landscape layout
@@ -264,7 +273,8 @@ For each unthreaded variant (`<core>` and `<core>-legacy`), the
 `data/cores/<variant>-wasm.data` route returns application/json with
 `{"files":["fceumm_libretro.js","fceumm_libretro.wasm","build.json","core.json","license.txt"]}`
 for FCEUmm. Fetch the named bytes under
-`data/cores/extracted/<variant>/<filename>` (all relative to `runtime.dataUrl`).
+`cores/extracted/<variant>/<filename>` relative to `runtime.dataUrl`. The
+manifest is at `cores/<variant>-wasm.data` relative to the same base.
 Use the actual filename list for the selected variant. Ether extracts these files
 from the SHA-256-verified upstream 4.2.3 asset and serves the original file bytes.
 Browser compression workers are not used. ROM and BIOS URLs can end in the
