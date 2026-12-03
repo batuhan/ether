@@ -180,3 +180,9 @@ Committed writes are atomic and last-write-wins by commit order. ETags
 are opaque strong revisions. Clients can send `If-Match` with a previously
 observed revision on PUT or DELETE, or `If-None-Match: *` on PUT for
 create-only. A failed precondition returns 412 without changing the blob.
+
+On 412 the client should keep its unsaved bytes, read the current ETag
+and show that another device changed the save. An explicit overwrite
+uses the newly observed ETag. An automatic retry must not overwrite the
+other device's save. For a delete conflict, reread before confirming
+the deletion again.
