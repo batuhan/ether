@@ -107,7 +107,6 @@ func (a *App) buildIntegrations(ctx context.Context, cfg config.Config) error {
 	a.closers = append(a.closers, a.frontends.close)
 	a.cfg.Subscribe(a.frontends.reconcile)
 	consoleMux := http.NewServeMux()
-	a.mountClientLaunch(consoleMux)
 	consoleMux.Handle("/ether/", a.perf.wrap("console", a.buildAdmin()))
 	a.mountExtensibility(consoleMux)
 	consoleRedirect := a.consoleRedirect()
@@ -123,7 +122,6 @@ func (a *App) buildIntegrations(ctx context.Context, cfg config.Config) error {
 
 	mux := http.NewServeMux()
 	a.mountAdapterMedia(mux)
-	a.mountClientLaunch(mux)
 	gateConsole := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !a.consoleOnMain() {
