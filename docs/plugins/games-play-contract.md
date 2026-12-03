@@ -186,3 +186,74 @@ and show that another device changed the save. An explicit overwrite
 uses the newly observed ETag. An automatic retry must not overwrite the
 other device's save. For a delete conflict, reread before confirming
 the deletion again.
+
+## Phone controllers
+
+For games whose descriptor `controller.players` exceeds one, reserve
+player 1 for the TV's controller and offer a join overlay with a QR code
+for a free player slot. The overlay shows paired and free slots and lets
+the TV user revoke a pairing or free and reassign a slot. The TV issues
+one random token (at least 128 bits) per slot. It expires after two minutes
+if unredeemed. The first accepted socket consumes the token. The assigned
+slot lasts until disconnect, removal or game close. Joining again requires
+a fresh QR code. Clear all pressed buttons and center all axes immediately
+on disconnect, reassignment, or closing the game.
+
+**LAN transport.** Vela's native TV host starts a LAN-only HTTP/WebSocket
+listener while a game is open. The QR encodes
+`http://<tv-lan-ip>:<port>/pad/<pairing-token>`. The TV serves the pad
+document and its companion relative `pad.js` and `pad.css` assets. The
+document opens the WebSocket at the same host's
+`/pad/<pairing-token>/socket` and requires the WebSocket Origin to equal
+the HTTP page's origin. Bind to the chosen LAN interface. Close the
+listener, sockets and all tokens on game close. The shared bundle is
+standalone under `assets/pad/` with entry `index.html`. It needs no
+credentials and requests no external resources.
+
+**Ether relay.** For a browser or a TV without a LAN listener, the player
+frame opens `{launch}/controllers/socket` using the ticket in the URL
+and the usual ws/wss equivalent. The host accepts an opaque Origin
+(`null`) or the launch's origin. The host channel sends
+`{"type":"reserve","slot":2}` and receives
+`{"type":"reserved","slot":2,"url":"https://ether.example/prefix/vela/v0/pad/PAIRING_TOKEN"}`.
+It can send `{"type":"revoke","slot":2}` to release the slot. The player
+frame forwards the reserved URL to Vela's QR overlay over the existing
+bridge. The public pair-token URL serves the same pad bundle and socket
+at `/pad/PAIRING_TOKEN/socket` under the same API prefix. A phone socket
+has access only to its own controller slot. Closing the host channel
+releases every slot and invalidates all pairings. On launch renewal the
+frame uses a new host socket before showing new pairing URLs. Clients
+must treat pairing and host URLs as credentials.
+
+**Controller wire v1.** JSON text frames, maximum 1 KiB per frame. The
+phone receives `{"type":"joined","slot":2,"controller":{"players":4,"buttons":["Up","Down","Left","Right","A","B","Start"],"analog":true,"touchscreen":false}}`.
+Its first input has sequence 1. Sequences are integers that strictly
+increase per socket. The host discards stale sequences, unknown buttons,
+unknown axes and out-of-range values. The host enforces the slot from
+the token. The phone sends only input as shown below. The relay forwards
+the same event with a server-assigned `slot` field. The host emits
+`{"type":"joined","slot":2}` and `{"type":"left","slot":2}` to the
+frame as phones connect and disconnect. LAN hosts forward the same
+assigned events using the `controllerInput` bridge command. Optional
+`{"type":"haptic","durationMs":30}` messages from the host request a
+short vibration on supporting phones. The pad uses pointer IDs for
+multitouch, releases on cancellation, and presents a landscape layout
+with scrolling and zoom gestures suppressed over the controls.
+
+```json
+{"type":"button","seq":1,"button":"A","down":true}
+{"type":"button","seq":2,"button":"A","down":false}
+{"type":"axis","seq":3,"axis":"lx","value":-0.65}
+```
+
+Axes are `lx`, `ly`, `rx` and `ry` in [-1, 1]. Button names match
+the exact case of the controller hints. Map names via the runtime's
+per-system RetroPad mapping, then use the pinned EmulatorJS
+`gameManager.simulateInput(slot - 1, index, value)`. Digital values
+are 0 or 1. Analog axes map to the positive and negative direction
+indices and the inactive direction is explicitly cleared. Analog
+magnitudes are scaled to 0x7fff. Slots 2–4 therefore address ports 1–3.
+Only game inputs are mapped. EmulatorJS menu and save shortcuts are
+outside the phone protocol. Core and title support determine whether
+the game responds to those ports. This is same-screen play. Controllers
+never receive game, viewer, media or save credentials or data.
