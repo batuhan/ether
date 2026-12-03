@@ -257,3 +257,18 @@ Only game inputs are mapped. EmulatorJS menu and save shortcuts are
 outside the phone protocol. Core and title support determine whether
 the game responds to those ports. This is same-screen play. Controllers
 never receive game, viewer, media or save credentials or data.
+
+### Core manifests and compressed input
+
+For each unthreaded variant (`<core>` and `<core>-legacy`), the
+`data/cores/<variant>-wasm.data` route returns application/json with
+`{"files":["fceumm_libretro.js","fceumm_libretro.wasm","build.json","core.json","license.txt"]}`
+for FCEUmm. Fetch the named bytes under
+`data/cores/extracted/<variant>/<filename>` (all relative to `runtime.dataUrl`).
+Use the actual filename list for the selected variant. Ether extracts these files
+from the SHA-256-verified upstream 4.2.3 asset and serves the original file bytes.
+Browser compression workers are not used. ROM and BIOS URLs can end in the
+actual escaped filename so the player can preserve its extension locally.
+Single-ROM ZIPs use an unpacked ROM URL. Arcade ZIP sets remain whole because
+the arcade core reads the set itself. V1 takes individual BIOS files and
+does not import arbitrary BIOS archives.
