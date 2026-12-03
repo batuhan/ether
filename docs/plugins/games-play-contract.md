@@ -17,7 +17,8 @@ check and uses the same Authorization bearer and device headers as title
 detail. Resolve the endpoint against the configured Ether base, preserving
 its path prefix. The body is `{"parentOrigin":"https://vela.example"}`
 for a web iframe and `{}` for native hosts. `parentOrigin` is an exact
-HTTP(S) origin and must match the web request's Origin when supplied.
+HTTP(S) origin or the exact Vela Desktop origin `vela-app://app`. It must
+match the request's Origin when supplied.
 If the first runtime download is still running, return 503 with
 `Retry-After` and problem code `preparing`. Retry only while the user is
 waiting to play. Return 404 for an unavailable title, 409 with
@@ -116,6 +117,9 @@ After `hello`, the nonce is required. Parent commands carry a unique
 string `id` and receive `ack` or `error` with the same `id`. Commands are
 `init` (optional `{muted:true}`), `pause`, `resume`, `captureState` (`{slot}`),
 `loadState` (`{slot}`), `renew` (the new descriptor) and `quit`.
+A browser frame emits `startRequired` when its Start Game button is ready.
+The host lets the viewer click inside the frame so the browser activates the
+emulator's audio clock even when playing muted. Native hosts auto-start.
 The player emits `ready` when it can play, `quit` after its final save
 flush attempt, and `error` with `{code,message}` whenever an operation
 fails. A capture acknowledgment means the state was committed to Ether.
