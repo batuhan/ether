@@ -94,13 +94,6 @@ func (s *Service) VersionSlots(ctx context.Context, req core.ResolveRequest, lim
 				versions = mergeDiscVariants(versions, current)
 			}
 		}
-		// The provider's cache verdict can change while the ranked menu is cached.
-		for j := range versions {
-			v := &versions[j]
-			if v.Release.Protocol == core.ProtocolTorrent {
-				v.Availability, v.AvailabilityNote = s.classifyVariantAvailability(ctx, req.Title.Key, v.Release, false, true)
-			}
-		}
 		return versions, nil
 	}
 	versions, partialLive, err := s.evalVersionSlots(ctx, req, limit, labels, true)

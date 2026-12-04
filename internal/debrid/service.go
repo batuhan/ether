@@ -1312,14 +1312,13 @@ func (s *Service) storedPayload(ctx context.Context, key string) (Payload, bool)
 
 func (s *Service) savePayload(ctx context.Context, p Payload) {
 	s.rememberCDNEdge(ctx, p)
-	now := s.now()
-	s.rememberPayloadMeta(p, now)
+	s.rememberPayloadMeta(p)
 	if s.db == nil || p.Key == "" {
 		return
 	}
 	_, err := s.db.ExecContext(context.WithoutCancel(ctx), `INSERT INTO debrid_payloads (release_key, payload, updated_at) VALUES (?, ?, ?)
 ON CONFLICT (release_key) DO UPDATE SET payload = excluded.payload, updated_at = excluded.updated_at`,
-		p.Key, string(p.Encode()), now.Unix())
+		p.Key, string(p.Encode()), s.now().Unix())
 	if err != nil {
 		s.log.Debug("debrid: save payload", "err", err)
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/braedonsaunders/ether/internal/core"
 )
@@ -18,8 +17,6 @@ type CachedFileMeta struct {
 	Size     int64
 	InfoHash string
 	Provider string
-
-	confirmedUntil time.Time
 }
 
 func payloadMetaHashKey(hash string, target *core.ReleaseTarget) string {
@@ -34,16 +31,15 @@ func payloadMetaHashKey(hash string, target *core.ReleaseTarget) string {
 	}).ScopedContentID("bt:" + hash)
 }
 
-func (s *Service) rememberPayloadMeta(p Payload, preparedAt time.Time) {
+func (s *Service) rememberPayloadMeta(p Payload) {
 	if s == nil || p.Path == "" {
 		return
 	}
 	meta := CachedFileMeta{
-		Path:           p.Path,
-		Size:           p.Size,
-		InfoHash:       strings.ToLower(strings.TrimSpace(p.InfoHash)),
-		Provider:       p.Provider,
-		confirmedUntil: preparedAt.Add(min(s.opts.CachedTTL, s.opts.PayloadTTL)),
+		Path:     p.Path,
+		Size:     p.Size,
+		InfoHash: strings.ToLower(strings.TrimSpace(p.InfoHash)),
+		Provider: p.Provider,
 	}
 	s.payloadMetaMu.Lock()
 	if s.payloadMeta == nil {
@@ -74,19 +70,18 @@ func (s *Service) preloadPayloadMeta() {
 		return
 	}
 	cutoff := s.now().Add(-s.opts.PayloadTTL).Unix()
-	rows, err := s.db.Query(`SELECT payload, updated_at FROM debrid_payloads WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT ?`, cutoff, maxPayloadMetaCache)
+	rows, err := s.db.Query(`SELECT payload FROM debrid_payloads WHERE updated_at >= ? ORDER BY updated_at DESC LIMIT ?`, cutoff, maxPayloadMetaCache)
 	if err != nil {
 		return
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var raw string
-		var updatedAt int64
-		if err := rows.Scan(&raw, &updatedAt); err != nil {
+		if err := rows.Scan(&raw); err != nil {
 			continue
 		}
 		if p, err := DecodePayload([]byte(raw)); err == nil {
-			s.rememberPayloadMeta(p, time.Unix(updatedAt, 0))
+			s.rememberPayloadMeta(p)
 		}
 	}
 }
@@ -115,24 +110,6 @@ func (s *Service) CachedFileMetadata(rel core.Release) (CachedFileMeta, bool) {
 		}
 	}
 	return CachedFileMeta{}, false
-}
-
-// KnownCachedRelease reports whether the provider that prepared this file
-// still has a positive cache verdict. A bulk hash hit alone does not establish
-// that the provider can serve the selected file.
-func (s *Service) KnownCachedRelease(rel core.Release) bool {
-	meta, ok := s.CachedFileMetadata(rel)
-	if !ok || !s.now().Before(meta.confirmedUntil) || meta.InfoHash == "" ||
-		(rel.InfoHash != "" && !strings.EqualFold(rel.InfoHash, meta.InfoHash)) ||
-		!fileIdentityMatches(File{Path: meta.Path}, rel.Target) || !chosenFileMatchesTarget(meta.Path, rel.Target) {
-		return false
-	}
-	for _, provider := range s.KnownCachedBy(meta.InfoHash, nil) {
-		if provider.ID == meta.Provider {
-			return true
-		}
-	}
-	return false
 }
 
 // probeProviderAllowed reports whether provider id is healthy and idle enough
