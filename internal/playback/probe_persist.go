@@ -384,7 +384,8 @@ func (m *Manager) WithCachedVariantInfo(ctx context.Context, user *core.User, ti
 				out[i].Release.Size = out[i].Info.Size
 			}
 		}
-		if out[i].Availability != core.VersionUnavailable {
+		if out[i].Availability != core.VersionUnavailable &&
+			(out[i].Release.Protocol != core.ProtocolTorrent || out[i].Availability == core.VersionCached || out[i].Availability == core.VersionInstant) {
 			relID := out[i].Release.ID
 			var uid int64
 			if user != nil {

@@ -619,17 +619,22 @@ func (s *Service) classifyVariantAvailability(ctx context.Context, titleKey core
 	if s.VersionSourceUnavailable(titleKey, rel) {
 		return core.VersionUnavailable, "Release is unavailable"
 	}
+	if rel.Protocol == core.ProtocolTorrent {
+		s.route.mu.Lock()
+		signals, ok := s.route.signals.(interface{ KnownCachedRelease(core.Release) bool })
+		s.route.mu.Unlock()
+		if !ok || !signals.KnownCachedRelease(rel) {
+			return core.VersionFetch, "May need to fetch before playback"
+		}
+	}
 	s.cfgMu.RLock()
 	hasLocal := s.localCacheHas
 	s.cfgMu.RUnlock()
 	if hasLocal != nil && hasLocal(rel.ID) {
 		return core.VersionInstant, ""
 	}
-	if s.knownCached(rel) || s.recentlyVerified(ctx, rel.ID) {
+	if rel.Protocol == core.ProtocolTorrent || s.recentlyVerified(ctx, rel.ID) {
 		return core.VersionCached, ""
-	}
-	if rel.Protocol == core.ProtocolTorrent {
-		return core.VersionFetch, "May need to fetch before playback"
 	}
 	return core.VersionFetch, ""
 }
