@@ -25,9 +25,9 @@ type Cards interface {
 
 // ItemsQuery is the shelf spec an items source carries.
 type ItemsQuery struct {
-	Kind, Level, Sort, Direction, Facet string
-	Values                              []string
-	Limit                               int
+	Kind, Level, Sort, Direction, Facet, Query string
+	Values                                     []string
+	Limit                                      int
 }
 
 // ItemFinder finds a plugin's own library items; the app implements it.
@@ -93,6 +93,12 @@ func (rc *readCtx) itemsSource(ctx context.Context, src screendoc.Source) (any, 
 		Direction: rc.b.text(src.Args, "direction"),
 		Facet:     rc.b.text(src.Args, "facet"),
 		Limit:     20,
+	}
+	if _, ok := src.Args["q"]; ok {
+		q.Query = strings.TrimSpace(rc.b.text(src.Args, "q"))
+		if q.Query == "" {
+			return map[string]any{"items": rc.titleRecords(ctx, nil)}, nil
+		}
 	}
 	if n, ok := src.Args["limit"].(int); ok && n > 0 {
 		q.Limit = n

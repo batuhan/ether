@@ -95,6 +95,7 @@ var sourceTypes = map[string]map[string]argSpec{
 	FromItems: {
 		"kind":      {kind: argKind_, required: true},
 		"level":     {kind: argText},
+		"q":         {kind: argText},
 		"sort":      {kind: argEnum, values: []string{"title", "added", "released", "year", "rating", "index", "lastViewed"}},
 		"direction": {kind: argEnum, values: []string{"asc", "desc"}},
 		"facet":     {kind: argText},
