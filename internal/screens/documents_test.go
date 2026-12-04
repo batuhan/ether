@@ -289,12 +289,9 @@ func (fakeCards) ChannelCards(_ context.Context, ids []string, _ string) ([]stri
 	return ids, out
 }
 
-type fakeFinder struct{ reads *[]ItemsQuery }
+type fakeFinder struct{}
 
-func (f fakeFinder) KindShelf(_ context.Context, _ *core.User, _ string, q ItemsQuery) ([]core.RatingKey, error) {
-	if f.reads != nil {
-		*f.reads = append(*f.reads, q)
-	}
+func (fakeFinder) KindShelf(context.Context, *core.User, string, ItemsQuery) ([]core.RatingKey, error) {
 	return []core.RatingKey{1, 2, 3}, nil
 }
 
@@ -311,8 +308,7 @@ func (fakeFinder) KindKeys(_ context.Context, _, _ string, ids []string) (map[st
 func TestItemsSourceAndItemEnvelope(t *testing.T) {
 	ctx := context.Background()
 	files := map[string][]byte{"screens/desk.json": []byte(`{"schema":1,"kind":"screen","renderer":19,
-		"params":{"q":{"type":"string"}},
-		"sources":{"shelf":{"from":"items","kind":"clips","limit":5},"results":{"from":"items","kind":"clips","level":"clip","q":"{param.q}","limit":5},"front":{"from":"plugin","route":"front"},"news":{"from":"channels","ids":["ch-1"]}},"tree":{"type":"box"}}`)}
+		"sources":{"shelf":{"from":"items","kind":"clips","limit":5},"front":{"from":"plugin","route":"front"},"news":{"from":"channels","ids":["ch-1"]}},"tree":{"type":"box"}}`)}
 	man := plugins.Manifest{ID: "org.example.desk", Version: "1.0.0", Name: "Desk", Ether: &plugins.EtherBlock{
 		Capabilities: []plugins.Capability{plugins.CapScreens},
 		Contributes: plugins.Contributes{
@@ -325,8 +321,7 @@ func TestItemsSourceAndItemEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewService(ServiceOptions{Documents: reg, Hub: &fakeHub{}})
-	var reads []ItemsQuery
-	svc.SetItemFinder(fakeFinder{reads: &reads})
+	svc.SetItemFinder(fakeFinder{})
 	svc.SetPluginCaller(&fakeCaller{answer: `{"value":{"lead":{"$item":{"kind":"clips","id":"c1"}},"foreign":{"$item":{"kind":"other","id":"x"}},"live":{"$channel":"ch-9"}}}`})
 	res, err := svc.Data(ctx, &core.User{ID: 3}, DataRequest{Kind: "screen", ID: "desk", Page: "index", Images: fakeCards{}, ClientInfo: ClientInfo{Frontend: "vela", Renderer: 19}})
 	if err != nil {
@@ -335,23 +330,6 @@ func TestItemsSourceAndItemEnvelope(t *testing.T) {
 	shelf, _ := json.Marshal(res.Sources["shelf"])
 	if string(shelf) != `{"items":[{"$record":"item:1"},{"$record":"item:3"}]}` {
 		t.Fatalf("shelf = %s", shelf)
-	}
-	results, _ := json.Marshal(res.Sources["results"])
-	if string(results) != `{"items":[]}` || len(reads) != 1 {
-		t.Fatalf("empty query: results = %s, reads = %+v", results, reads)
-	}
-	searched, err := svc.Data(ctx, &core.User{ID: 3}, DataRequest{
-		Kind: "screen", ID: "desk", Page: "index", Images: fakeCards{},
-		ClientInfo: ClientInfo{Frontend: "vela", Renderer: 19},
-		Params:     map[string]string{"q": "  quiet orbit  "}, Sources: []string{"results"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := ItemsQuery{Kind: "clips", Level: "clip", Query: "quiet orbit", Limit: 5}
-	results, _ = json.Marshal(searched.Sources["results"])
-	if len(reads) != 2 || reads[1].Kind != want.Kind || reads[1].Level != want.Level || reads[1].Query != want.Query || reads[1].Limit != want.Limit || string(results) != string(shelf) {
-		t.Fatalf("search: results = %s, reads = %+v", results, reads)
 	}
 	front, _ := json.Marshal(res.Sources["front"])
 	if !strings.Contains(string(front), `"lead":{"$record":"item:10"}`) || !strings.Contains(string(front), `"foreign":null`) || !strings.Contains(string(front), `"live":{"$record":"channel:ch-9"}`) {

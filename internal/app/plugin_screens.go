@@ -508,31 +508,12 @@ func (f screenItemFinder) KindShelf(ctx context.Context, viewer *core.User, plug
 	if q.Facet != "" && len(q.Values) > 0 {
 		bq.Facets = map[string][]string{q.Facet: q.Values}
 	}
-	var matched []core.KindItem
-	if q.Query != "" {
-		if !rec.Decl.Browse.Search {
-			return nil, core.ErrNotAvailable
-		}
-		page, err := f.app.adapterKindBrowse()(ctx, pluginID, viewer.ID, q.Kind, core.KindBrowseRequest{
-			Level:  q.Level,
-			Query:  q.Query,
-			Facets: bq.Facets,
-			Limit:  bq.Limit,
-			Total:  "none",
-		})
-		if err != nil {
-			return nil, err
-		}
-		matched = page.Items
-	} else {
-		page, err := items.Browse(ctx, bq)
-		if err != nil {
-			return nil, err
-		}
-		matched = page.Items
+	page, err := items.Browse(ctx, bq)
+	if err != nil {
+		return nil, err
 	}
-	keys := make([]core.RatingKey, 0, len(matched))
-	for _, it := range matched {
+	keys := make([]core.RatingKey, 0, len(page.Items))
+	for _, it := range page.Items {
 		if it.Key != 0 {
 			keys = append(keys, it.Key)
 		}

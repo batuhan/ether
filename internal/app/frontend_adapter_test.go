@@ -26,7 +26,6 @@ import (
 	"github.com/braedonsaunders/ether/internal/plugins"
 	"github.com/braedonsaunders/ether/internal/plugins/frontendadapter"
 	"github.com/braedonsaunders/ether/internal/safety"
-	"github.com/braedonsaunders/ether/internal/screens"
 )
 
 // TestAdapterCatalogResolvesKindLibraries proves an adapter's declared media
@@ -453,7 +452,7 @@ func TestAdapterKindVisibleAndBrowseRules(t *testing.T) {
 	          { "key": "tags", "type": "strings", "label": "Tags", "indexed": true },
 	          { "key": "chapterCount", "type": "int", "label": "Chapters", "indexed": true }
 	        ],
-	        "browse": { "sorts": ["field:chapterCount"], "search": true },
+	        "browse": { "sorts": ["field:chapterCount"] },
 	        "present": { "adapterOnly": true },
 	        "sync": { "mode": "push" }
 	      }],
@@ -601,23 +600,6 @@ func TestAdapterKindVisibleAndBrowseRules(t *testing.T) {
 	code, ids = callIDs(ownerID, "/opds/browse?q=Crypt")
 	if code != 200 || fmt.Sprint(ids) != "[c2]" {
 		t.Fatalf("discovery search browse: code=%d ids=%v, want [c2]", code, ids)
-	}
-
-	// Plugins can request the same indexed search on a screen, while retaining
-	// the viewer's library grant. Scoped search still honors explicit-search rules.
-	finder := screenItemFinder{app: a}
-	screenQuery := screens.ItemsQuery{Kind: "comic", Level: "series", Query: "crypt", Limit: 20}
-	hits, err := finder.KindShelf(ctx, &core.User{ID: ownerID}, pluginID, screenQuery)
-	if err != nil || len(hits) != 1 {
-		t.Fatalf("screen search hits = %v, err = %v", hits, err)
-	}
-	itemKeys, err := finder.KindKeys(ctx, pluginID, "comic", []string{"c2"})
-	if err != nil || hits[0] != itemKeys["c2"] {
-		t.Fatalf("screen search hits = %v, want %v, err = %v", hits, itemKeys["c2"], err)
-	}
-	hits, err = finder.KindShelf(ctx, &core.User{ID: noGrantID}, pluginID, screenQuery)
-	if err != nil || len(hits) != 0 {
-		t.Fatalf("screen search without a library grant = %v, err = %v", hits, err)
 	}
 
 	// 2) Clear library Rules and verify kid's BlockedGenres safety policy hides c2 (Horror) from BOTH visible and browse/search.
