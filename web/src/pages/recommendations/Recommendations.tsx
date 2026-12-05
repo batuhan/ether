@@ -580,7 +580,7 @@ function PageRowView({
           <span>
             {row.kind === "because-you-watched"
               ? t("Changes with what they watch")
-              : t("Changes daily")}
+              : row.kind === "genre-showcase" ? t("A different genre each day") : t("Changes daily")}
           </span>
         ) : null}
         {rotatingDetail ? <span>{rotatingDetail}</span> : null}
@@ -3722,7 +3722,7 @@ function PageEditor({
               const chosen =
                 effective.placement.mode !== "hide" &&
                 (row.source.kind === FEATURED_BANNER
-                  ? curated
+                  ? true
                   : effective.placement.mode === "pinned" &&
                     (ownRow ||
                       curated ||
@@ -3748,7 +3748,8 @@ function PageEditor({
               return [
                 {
                   id: row.id,
-                  title: nameOf(row),
+                  title: item?.row.variantLabel || item?.row.title || nameOf(row),
+                  rotates: row.source.kind === "genre-showcase" && !row.source.params?.genre,
                   items,
                   chosen,
                   family,
@@ -3762,7 +3763,8 @@ function PageEditor({
                       FEATURED_BANNER,
                     ].includes(row.source.kind) && !row.source.kind.startsWith("surface:"),
                   poster: items[0]?.poster,
-                  order: item?.position ?? effective.placement.position ?? Number.MAX_SAFE_INTEGER,
+                  order: row.source.kind === FEATURED_BANNER ? 0 :
+                    item?.position ?? effective.placement.position ?? Number.MAX_SAFE_INTEGER,
                 },
               ];
             })

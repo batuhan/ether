@@ -468,6 +468,7 @@ type Preset struct {
 func KidsPreset(age string) Preset {
 	rating := "PG"
 	bedtime := "20:00"
+	var genres []string
 	switch age {
 	case "preschool":
 		rating = "TV-Y"
@@ -475,8 +476,10 @@ func KidsPreset(age string) Preset {
 	case "teens":
 		rating = "PG-13"
 		bedtime = "22:00"
+	default:
+		genres = []string{"Horror"}
 	}
-	return Preset{MaxContentRating: rating, Policy: Policy{Bedtime: &core.Bedtime{Time: bedtime, WakeTime: "06:00"}, BlockedKeywords: []string{"pornography", "erotic movie"}}}
+	return Preset{MaxContentRating: rating, Policy: Policy{BlockedGenres: genres, Bedtime: &core.Bedtime{Time: bedtime, WakeTime: "06:00"}, BlockedKeywords: []string{"pornography", "erotic movie"}}}
 }
 func (s *Service) Handler() http.Handler {
 	m := &route.Mux{}

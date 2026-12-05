@@ -7,7 +7,8 @@ import {
   Button,
   SearchSelect,
   SettingsSection,
-  Switch,
+  cn,
+  type SwitchProps,
   toast,
 } from "@braedonsaunders/appkit-ui";
 import { useId, useRef, useState } from "react";
@@ -35,8 +36,19 @@ import { ViewerLiveTVAccess } from "./sections/ViewerLiveTV";
 import { ViewerSimkl } from "./sections/ViewerSimkl";
 import { ViewerMDBList } from "./sections/ViewerMDBList";
 import { ViewerTrakt } from "./sections/ViewerTrakt";
-import { KID_PRESETS, ListText, normalizePolicy, type SafetyPolicy } from "./shared";
+import { KID_PRESETS, KidPresetDetails, ListText, normalizePolicy, useKidPresetPreviews, type SafetyPolicy } from "./shared";
 import { librariesApi } from "../libraries/api";
+
+function Switch({ className, disabled, ...props }: SwitchProps) {
+  return (
+    <label className={cn("relative inline-flex h-6 w-11 shrink-0", disabled ? "opacity-50" : "cursor-pointer", className)}>
+      <input {...props} disabled={disabled} type="checkbox" role="switch"
+        className="peer absolute inset-0 z-10 m-0 size-full cursor-inherit opacity-0" />
+      <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full bg-border-strong peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring" />
+      <span aria-hidden className="pointer-events-none absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform peer-checked:translate-x-5" />
+    </label>
+  );
+}
 
 /** A searchable IANA timezone picker; a stored zone the browser lacks stays listed. */
 function TimeZoneSelect({
@@ -230,6 +242,7 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [savedLimits, setSavedLimits] = useState(false);
+  const presetPreviews = useKidPresetPreviews();
   const [presetBusy, setPresetBusy] = useState(false);
   const [presetEdited, setPresetEdited] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -379,17 +392,21 @@ export function ViewerAccess({ viewer }: { viewer: Viewer }) {
                 )}
                 control={
                   <div className="flex flex-wrap gap-2">
-                    {KID_PRESETS.map((preset) => (
+                    {KID_PRESETS.map((preset, index) => (
+                      <div key={preset.value} className="max-w-56 rounded-md border border-border p-2">
                       <Button
                         key={preset.value}
                         variant="outline"
                         size="sm"
-                        disabled={presetBusy}
+                        disabled={presetBusy || !presetPreviews.data}
                         onClick={() => void applyPreset(preset.value)}
                       >
                         {preset.label}
                       </Button>
+                      {presetPreviews.data?.[index] ? <KidPresetDetails preset={presetPreviews.data[index]} /> : null}
+                      </div>
                     ))}
+                    {presetPreviews.error ? <ErrorPanel error={presetPreviews.error} onRetry={() => void presetPreviews.reload()} /> : null}
                   </div>
                 }
               />

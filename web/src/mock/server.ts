@@ -8188,7 +8188,7 @@ export function createFakeServer(opts: FakeOptions = {}) {
             wakeTime: "06:00",
             timezone: "",
           },
-          blockedGenres: null,
+          blockedGenres: age === "family" ? ["Horror"] : null,
           blockedKeywords: ["pornography", "erotic movie"],
           remoteDisabled: false,
           maxBitrateKbps: 0,

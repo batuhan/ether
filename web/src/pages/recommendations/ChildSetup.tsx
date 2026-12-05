@@ -12,7 +12,7 @@ import { canonicalRating, RATING_LEVELS } from "../../lib/contentRatings";
 import { useAsync } from "../../lib/hooks";
 import { equalValue } from "./draftChanges";
 import { librariesApi } from "../libraries/api";
-import { KID_PRESETS, ListText, normalizePolicy, type SafetyPolicy } from "../viewers/shared";
+import { KID_PRESETS, KidPresetDetails, ListText, normalizePolicy, useKidPresetPreviews, type SafetyPolicy } from "../viewers/shared";
 
 type Limits = { rating: string; policy: SafetyPolicy };
 type Preset = (typeof KID_PRESETS)[number]["value"] | "saved";
@@ -48,7 +48,7 @@ function BlockedListReview({
   return (
     <div>
       <dt className="font-medium">{label}</dt>
-      {kept.length ? <dd>{t("Keeps: {items}", { items: kept.join(", ") })}</dd> : null}
+      {kept.length ? <dd>{t("Blocked: {items}", { items: kept.join(", ") })}</dd> : null}
       {added.length ? <dd>{t("Adds: {items}", { items: added.join(", ") })}</dd> : null}
       {removed.length ? (
         <dd className="text-warning">{t("Removes: {items}", { items: removed.join(", ") })}</dd>
@@ -67,6 +67,7 @@ type HomeRowChoice = ChosenRow & {
   chosen: boolean;
   family: boolean;
   suggestible: boolean;
+  rotates?: boolean;
   items: TitleCard[];
 };
 
@@ -138,6 +139,7 @@ export function ChildSetup({
   const [policyEdits, setPolicyEdits] = useState<
     Pick<Partial<SafetyPolicy>, "bedtime" | "blockedGenres" | "blockedKeywords">
   >({});
+  const presetPreviews = useKidPresetPreviews();
   const defaults = useAsync(
     async (signal) => {
       const age = preset === "saved" ? "family" : preset;
@@ -156,7 +158,7 @@ export function ChildSetup({
         rating:
           editedRating ??
           (preset === "saved" ? current.rating : (suggestion?.rating ?? current.rating)),
-        policy: { ...current.policy, ...policyEdits },
+        policy: { ...current.policy, ...(preset === "family" && suggestion ? { blockedGenres: union(current.policy.blockedGenres, suggestion.policy.blockedGenres) } : {}), ...policyEdits },
       }
     : undefined;
   const rating = limits?.rating;
@@ -237,7 +239,7 @@ export function ChildSetup({
     savedLibraryModes.every((mode) => mode === savedLibraryModes[0])
       ? savedLibraryModes[0]
       : undefined;
-  const activeLibraryChoice = libraryOnlyFixed ?? savedLibraryChoice;
+  const activeLibraryChoice = libraryOnlyFixed ?? onlyFixed;
   const ready = Boolean(limits && (preset === "saved" || suggestion));
   const steps = [
     t("Content rating limit"),
@@ -279,9 +281,7 @@ export function ChildSetup({
         limits.rating,
         onlyFixed,
         chosenRows.map(({ id }) => id),
-        libraryOnlyFixed === undefined
-          ? undefined
-          : { keys: libraryKeys, onlyFixed: libraryOnlyFixed },
+        libraryKeys.length ? { keys: libraryKeys, onlyFixed: activeLibraryChoice } : undefined,
       );
       onComplete();
     } catch (error) {
@@ -356,7 +356,8 @@ export function ChildSetup({
                   {t("Choose a starting point, then review the settings below.")}
                 </legend>
                 {[{ value: "saved" as const, label: t("Current settings") }, ...KID_PRESETS].map(
-                  (option) => (
+                  (option, index) => (
+                    <div key={option.value} className="max-w-full">
                     <label
                       key={option.value}
                       className="flex items-center gap-2 rounded-lg border border-border p-2 text-sm"
@@ -366,6 +367,7 @@ export function ChildSetup({
                         name="child-preset"
                         className="size-4"
                         checked={preset === option.value}
+                        disabled={index > 0 && !presetPreviews.data}
                         onChange={() => {
                           setEditedRating(undefined);
                           setPreset(option.value);
@@ -373,6 +375,10 @@ export function ChildSetup({
                       />
                       {option.label}
                     </label>
+                    {index > 0 && presetPreviews.data?.[index - 1] ? (
+                      <KidPresetDetails preset={presetPreviews.data[index - 1]!} />
+                    ) : null}
+                    </div>
                   ),
                 )}
               </fieldset>
@@ -541,6 +547,9 @@ export function ChildSetup({
                 />
                 {t("Only rows I choose")}
               </label>
+              <p className="text-fg-muted">
+                {t("Off: Ether can add rows within the rating limit. On: Home shows only the rows you tick.")}
+              </p>
               {onlyFixed ? (
                 <fieldset className="space-y-2">
                   <legend className="mb-2 text-fg-muted">
@@ -561,6 +570,7 @@ export function ChildSetup({
                       />
                       <span>
                         {row.title}
+                        {row.rotates ? <span className="block text-fg-muted">{t("A different genre each day")}</span> : null}
                         {suggested(row) && !row.chosen ? (
                           <span className="ms-2 text-fg-muted">{t("Suggested")}</span>
                         ) : null}

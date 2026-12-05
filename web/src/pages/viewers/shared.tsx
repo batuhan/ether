@@ -1,3 +1,5 @@
+import { apiFetch } from "../../lib/api";
+import { useAsync } from "../../lib/hooks";
 import { MoreOptions } from "../../components/ConfigSection";
 import { Input, SearchSelect, Select, SettingsSection, Switch } from "@braedonsaunders/appkit-ui";
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
@@ -651,8 +653,34 @@ export function normalizePolicy(p: Partial<SafetyPolicy> | null | undefined): Sa
 export const KID_PRESETS = localized(
   () =>
     [
-      { value: "preschool", label: t("Young children") },
-      { value: "family", label: t("Family") },
-      { value: "teens", label: t("Teens") },
+      { value: "preschool", label: t("Young children (up to G)") },
+      { value: "family", label: t("Family (up to PG)") },
+      { value: "teens", label: t("Teens (up to PG-13)") },
     ] as const,
 );
+
+export function useKidPresetPreviews() {
+  return useAsync(
+    (signal) => Promise.all(KID_PRESETS.map(({ value }) =>
+      apiFetch<Partial<SafetyPolicy> & { maxContentRating: string }>(
+        `/safety/policies/presets/kids?age=${value}`, { signal },
+      ),
+    )),
+    [],
+  );
+}
+
+export function KidPresetDetails({ preset }: {
+  preset: Partial<SafetyPolicy> & { maxContentRating: string };
+}) {
+  return (
+    <dl className="mt-2 space-y-1 text-xs text-fg-muted">
+      <div><dt className="inline">{t("Content rating limit")} · </dt><dd className="inline">{preset.maxContentRating}</dd></div>
+      <div><dt className="inline">{t("Blocked genres")} · </dt><dd className="inline">{preset.blockedGenres?.join(", ") || t("None")}</dd></div>
+      <div><dt className="inline">{t("Blocked keywords")} · </dt><dd className="inline">{preset.blockedKeywords?.join(", ") || t("None")}</dd></div>
+      <div><dt className="inline">{t("Bedtime")} · </dt><dd className="inline">{preset.bedtime
+        ? t("{start} to {end}", { start: preset.bedtime.time, end: preset.bedtime.wakeTime })
+        : t("Off")}</dd></div>
+    </dl>
+  );
+}
