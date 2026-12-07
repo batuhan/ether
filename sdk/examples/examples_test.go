@@ -250,3 +250,101 @@ func TestNewsDeskScreenRoutes(t *testing.T) {
 		t.Fatalf("following = %s", mine)
 	}
 }
+
+// putioHost answers the put.io plugin's host calls: a sealed OAuth token,
+// a two-title catalogue and a one-page whole-account listing.
+type putioHost struct {
+	fixtureHost
+	secrets map[string]string
+	fetched []plugins.FetchRequest
+}
+
+func (h *putioHost) SecretGet(_ context.Context, name string) (string, error) {
+	return h.secrets[name], nil
+}
+func (h *putioHost) SecretSet(_ context.Context, name, value string, _ int64) error {
+	h.secrets[name] = value
+	return nil
+}
+func (h *putioHost) SecretDelete(_ context.Context, name string) error {
+	delete(h.secrets, name)
+	return nil
+}
+func (h *putioHost) CatalogSearch(_ context.Context, q string, _, _ int) (json.RawMessage, error) {
+	switch q {
+	case "Arrival":
+		return json.RawMessage(`{"titles":[{"id":1,"tmdbId":329865,"title":"Arrival","type":"movie","year":2016}]}`), nil
+	case "Severance":
+		return json.RawMessage(`{"titles":[{"id":2,"tmdbId":95396,"title":"Severance","type":"show","year":2022}]}`), nil
+	}
+	return json.RawMessage(`{"titles":[]}`), nil
+}
+func (h *putioHost) HTTPFetch(_ context.Context, r plugins.FetchRequest) (plugins.FetchResponse, error) {
+	h.fetched = append(h.fetched, r)
+	if strings.Contains(r.URL, "/account/info") {
+		return plugins.FetchResponse{Status: 200, Body: []byte(`{"info":{"username":"me","download_token":"dl-secret"}}`)}, nil
+	}
+	return plugins.FetchResponse{Status: 200, Body: []byte(`{"files":[
+		{"id":10,"parent_id":0,"name":"Arrival (2016)","size":0,"file_type":"FOLDER"},
+		{"id":11,"parent_id":10,"name":"Arrival.2016.2160p.UHD.BluRay.REMUX.HEVC-GRP.mkv","size":45000000000,"file_type":"VIDEO"},
+		{"id":20,"parent_id":0,"name":"Severance","size":0,"file_type":"FOLDER"},
+		{"id":21,"parent_id":20,"name":"Season 1","size":0,"file_type":"FOLDER"},
+		{"id":22,"parent_id":21,"name":"S01E02.mkv","size":2000000000,"file_type":"VIDEO"}
+	],"cursor":null}`)}, nil
+}
+
+// The put.io example runs its sync, catalogue, stream and open routes inside
+// the real hosted runtime.
+func TestPutioHostedSyncAndOpen(t *testing.T) {
+	pkg, err := kit.LoadDir("putio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := kit.Pack(pkg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	packed, err := kit.LoadPkgBytes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report := kit.Check(context.Background(), packed); !report.OK {
+		t.Fatalf("install conformance: %+v", report.Errors)
+	}
+	h := &putioHost{fixtureHost: fixtureHost{kv: map[string][]byte{}}, secrets: map[string]string{"token": "oauth-secret"}}
+	engine := wasm.NewEngine(slog.New(slog.NewTextHandler(io.Discard, nil)))
+	defer engine.Close()
+	rt, err := plugins.HostedRuntimeFactory(engine)(plugins.Installed{ID: packed.Manifest.ID, Manifest: packed.Manifest, Host: h, Files: func(p string) ([]byte, bool) { v, ok := packed.Files[p]; return v, ok }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rt.Close()
+	call := func(method, path string) string {
+		t.Helper()
+		r, e := rt.Call(context.Background(), plugins.Request{Method: method, Path: path, Body: json.RawMessage(`{}`)})
+		if e != nil || r.Status != 200 {
+			t.Fatalf("%s: %d %s %v", path, r.Status, r.Body, e)
+		}
+		return string(r.Body)
+	}
+	if got := call("POST", "/ether/job/sync"); !strings.Contains(got, `"done":true`) {
+		t.Fatalf("sync = %s", got)
+	}
+	if got := h.fetched[0]; got.Headers["Authorization"] != "Bearer oauth-secret" || !strings.Contains(got.URL, "parent_id=-1") {
+		t.Fatalf("list request = %+v", got)
+	}
+	if got := call("GET", "/catalog/movie/putio-movies.json"); !strings.Contains(got, `"id":"tmdb:329865"`) {
+		t.Fatalf("movies = %s", got)
+	}
+	if got := call("GET", "/stream/series/tmdb%3A95396%3A1%3A2.json"); !strings.Contains(got, `"id":"22"`) || !strings.Contains(got, `"lazy":true`) {
+		t.Fatalf("episode = %s", got)
+	}
+	if got := call("GET", "/ether/open/11"); !strings.Contains(got, `"url":"https://api.put.io/v2/files/11/stream?oauth_token=dl-secret"`) {
+		t.Fatalf("open = %s", got)
+	}
+	for k, v := range h.kv {
+		if strings.Contains(string(v), "secret") {
+			t.Fatalf("KV %s holds a token: %s", k, v)
+		}
+	}
+}

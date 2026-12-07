@@ -1,0 +1,24 @@
+# put.io
+
+This hosted source plugin turns the videos in your put.io account into Ether movies and shows. Nothing is downloaded and nothing is transcoded: when you press Play, Ether reads the original file from put.io with HTTP range requests, the same way it reads a debrid file.
+
+## How it works
+
+1. **Sync** (hourly, or **Sync put.io** on the plugin page) lists the whole account in one cursor walk (`GET /v2/files/list?parent_id=-1&file_type=FOLDER,VIDEO`), 1,000 files a page and 20 pages per job step.
+2. Each video is named from its file name, or from its folders when the file name carries no title (`Severance/Season 1/S01E03.mkv`), and matched to one catalogue title by normalized title, kind and year. Samples and trailers are skipped. Videos that match nothing are listed on the plugin page.
+3. The plugin offers two catalogue lists, **Movies on put.io** and **Shows on put.io**. Create a library from each under **Libraries** to see only what is in your account; the titles also stay playable in the regular Movies and TV Shows libraries.
+4. `/stream` answers a lazy stream per matching file. On Play, `/ether/open/{id}` returns `https://api.put.io/v2/files/{id}/stream?oauth_token=<download token>`. The download token is put.io's media-only token (`GET /v2/account/info?download_token=1`), kept as a sealed plugin secret and never written to KV or a stream answer.
+
+## Setup
+
+Run `go run ./cmd/ether plugin check sdk/examples/putio` and `go run ./cmd/ether plugin pack -o /tmp/putio.etherpkg sdk/examples/putio`. Install the package in Server > Plugins, then paste an OAuth token into Setup. Create one under put.io's OAuth apps (app.put.io/settings/account/oauth/apps). Run **Test** and **Sync put.io**.
+
+Run the offline tests with `node --test sdk/examples/putio/tests/plugin.test.ts` and `go test ./sdk/examples -run TestPutio`.
+
+## Limits
+
+- Each list syncs up to 2,000 titles (the list-source ceiling).
+- Matching needs the title in Ether's catalogue and a name close to it. A file that matches nothing stays unmatched; rename it or its folder on put.io and sync again.
+- Episodes need `S01E02`, `1x02`, or a `Season N` folder with a numbered file.
+- put.io rate-limits API calls per token. A rate-limited sync fails and the next hourly run starts it again from the beginning.
+- Playback, seeking and the download token's lifetime were not tested against a live account in this example's tests.
