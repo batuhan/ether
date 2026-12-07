@@ -284,9 +284,16 @@ func (h *putioHost) HTTPFetch(_ context.Context, r plugins.FetchRequest) (plugin
 	if strings.Contains(r.URL, "/account/info") {
 		return plugins.FetchResponse{Status: 200, Body: []byte(`{"info":{"username":"me","download_token":"dl-secret"}}`)}, nil
 	}
-	return plugins.FetchResponse{Status: 200, Body: []byte(`{"files":[
+	if !strings.Contains(r.URL, "/files/list/continue") {
+		return plugins.FetchResponse{Status: 200, Body: []byte(`{"files":[
 		{"id":10,"parent_id":0,"name":"Arrival (2016)","size":0,"file_type":"FOLDER"},
-		{"id":11,"parent_id":10,"name":"Arrival.2016.2160p.UHD.BluRay.REMUX.HEVC-GRP.mkv","size":45000000000,"file_type":"VIDEO"},
+		{"id":11,"parent_id":10,"name":"Arrival.2016.2160p.UHD.BluRay.REMUX.HEVC-GRP.mkv","size":45000000000,"file_type":"VIDEO"}
+	],"cursor":"page-2"}`)}, nil
+	}
+	if string(r.Body) != "cursor=page-2&per_page=1000" || r.Method != "POST" {
+		return plugins.FetchResponse{Status: 400, Body: []byte(`{}`)}, nil
+	}
+	return plugins.FetchResponse{Status: 200, Body: []byte(`{"files":[
 		{"id":20,"parent_id":0,"name":"Severance","size":0,"file_type":"FOLDER"},
 		{"id":21,"parent_id":20,"name":"Season 1","size":0,"file_type":"FOLDER"},
 		{"id":22,"parent_id":21,"name":"S01E02.mkv","size":2000000000,"file_type":"VIDEO"}

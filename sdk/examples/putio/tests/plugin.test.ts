@@ -36,6 +36,8 @@ const pages = [
       video(22, "Severance.S01E02.1080p.WEB-DL.DDP5.1.H.264-GRP.mkv", 21),
       video(23, "S01E03.mkv", 21),
       video(30, "Unknown home video.mp4", 0),
+      folder(40, "Featurettes", 10),
+      video(41, "Deleted Scenes.mkv", 40),
     ],
     cursor: null,
   },
@@ -187,4 +189,39 @@ test("a rejected token and a rate limit are reported as auth and rate_limited", 
     assert.equal((r.body as any).error.code, code);
     assert.ok(!JSON.stringify(r.body).includes("oauth-secret"));
   }
+});
+
+test("same-named titles are told apart by the year in their details", async () => {
+  const h = createMockHostClient({
+    secrets: new Map([["token", "oauth-secret"]]),
+    catalog: new Map([
+      ["a", { id: 1, title: "Ballerina", type: "movie", tmdbId: 541671 }],
+      ["b", { id: 2, title: "Ballerina", type: "movie", tmdbId: 342473 }],
+      // Details read with catalog.get; the mock's search matches titles by
+      // substring, so these carry a title no search for "Ballerina" finds.
+      ["1", { id: 1, title: "B-2025", type: "movie", year: 2025, tmdbId: 541671 }],
+      ["2", { id: 2, title: "B-2016", type: "movie", year: 2016, tmdbId: 342473 }],
+      ["e", { id: 5, title: "Mythic Quest", type: "show", year: 2020, tmdbId: 94951 }],
+      ["c", { id: 3, title: "Search Party", type: "show", year: 2016, tmdbId: 66185 }],
+      ["d", { id: 4, title: "Search Party", type: "show", year: 1999, tmdbId: 1111 }],
+    ]),
+    httpHandler: () => ({
+      status: 200,
+      headers: {},
+      body: JSON.stringify({
+        files: [video(1, "Ballerina.2025.2160p.WEB.x265.mkv", 0), video(2, "Search.Party.S03E01.720p.WEBRip.mkv", 0)],
+        cursor: null,
+      }),
+    }),
+  });
+  const p = createPlugin(h);
+  await p.dispatch({ method: "POST", path: "/ether/job/sync", body: {} });
+  const movie = await p.dispatch({ path: "/stream/movie/tmdb%3A541671.json" });
+  assert.equal((movie.body as any).streams[0].ether.id, "1");
+  const ep = await p.dispatch({ path: "/stream/series/tmdb%3A66185%3A3%3A1.json" });
+  assert.equal(
+    (ep.body as any).streams[0].ether.id,
+    "2",
+    "a show named without a year takes the first, most popular one",
+  );
 });

@@ -24,6 +24,9 @@ const VIDEO = /\.(mkv|mp4|m4v|avi|mov|ts|m2ts|webm|wmv|mpg|mpeg)$/i;
 const EPISODE = /(?:^|[^a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})(?:[ ._-]?e(\d{1,3}))?/i;
 const ALT_EPISODE = /(?:^|[^a-z0-9])(\d{1,2})x(\d{2,3})(?:[^a-z0-9]|$)/i;
 const SAMPLE = /(^|[^a-z])(sample|trailer|featurette)([^a-z]|$)/i;
+// Bonus material folders, as Plex and Jellyfin name them: their videos are
+// not the title itself.
+const EXTRAS = /^(featurettes?|extras?|deleted scenes|behind the scenes|interviews?|shorts|bonus|trailers?|other)$/i;
 // Release tags that end the title part of a file or folder name.
 const TAGS =
   /\b(2160p|1080p|1080i|720p|576p|480p|4k|uhd|hdr|hdr10|dv|dovi|web[ .-]?dl|webrip|web|bluray|blu[ .-]?ray|bdrip|brrip|remux|hdtv|dvdrip|x264|x265|h ?264|h ?265|hevc|avc|aac|ac3|eac3|ddp?5|dts|truehd|atmos|proper|repack|extended|unrated|imax|complete|season|multi|dual)\b/i;
@@ -75,7 +78,14 @@ function api(ctx: PluginContext, method: string, path: string, form?: Record<str
       Accept: "application/json",
       ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
     },
-    ...(form ? { body: new URLSearchParams(form).toString() } : {}),
+    // QuickJS has no URLSearchParams.
+    ...(form
+      ? {
+          body: Object.entries(form)
+            .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+            .join("&"),
+        }
+      : {}),
   });
   if (res.status === 401 || res.status === 403) fail(401, "auth", ctx.t("badToken"));
   if (res.status === 429) {
@@ -153,22 +163,50 @@ const norm = (s: string) =>
 const kindMatches = (type: string, series: boolean) =>
   series ? type === "show" || type === "series" : type === "movie";
 
+// Titles in Ether's long-tail search index carry no year until their details
+// are read; a sync reads at most this many details to tell same-named
+// titles apart by year.
+const MAX_DETAIL_READS = 5;
+
 // match finds the one catalogue title a guess names: same normalized title,
 // same kind, and the same year when the name carries one (a show's year may
-// differ by one, as release names often carry the season's year). A sync
-// asks the catalogue once per distinct guess; nothing is remembered across
-// syncs, so a title the catalogue learns later matches on the next one.
+// differ by one, as release names often carry the season's year). A show
+// named without a year takes the catalogue's first same-named show, which
+// is its most popular. A sync asks the catalogue once per distinct guess;
+// nothing is remembered across syncs, so a title the catalogue learns later
+// matches on the next one.
 export function match(ctx: PluginContext, g: Guess, seen: Map<string, Match | null>): Match | undefined {
   if (!g.title) return undefined;
   const memo = (g.series ? "s:" : "m:") + norm(g.title) + ":" + (g.year ?? "");
   if (seen.has(memo)) return seen.get(memo) ?? undefined;
   const found = read<{ titles: CatalogTitleSummary[] }>(ctx.ether.catalog.search(g.title, 20, 0)).titles || [];
   const wanted = norm(g.title);
-  const same = found.filter((t) => t.tmdbId && kindMatches(t.type, g.series) && norm(t.title) === wanted);
+  const kind = found.filter((t) => t.tmdbId && kindMatches(t.type, g.series));
+  let same = kind.filter((t) => norm(t.title) === wanted);
+  // A show renamed after its first seasons ("Mythic Quest: Raven's Banquet"
+  // is now "Mythic Quest") keeps its old name in release names: take the one
+  // show whose name starts the guess.
+  if (!same.length && g.series) {
+    const prefixed = kind.filter((t) => wanted.startsWith(norm(t.title) + " "));
+    if (prefixed.length === 1) same = prefixed;
+  }
+  if (g.year) {
+    for (const t of same.filter((t) => !t.year).slice(0, MAX_DETAIL_READS)) {
+      try {
+        // The search answer's id is the catalogue key, for movies and shows.
+        const full = read<CatalogTitleSummary | null>(ctx.ether.catalog.get(String(t.id)));
+        if (full?.year) t.year = full.year;
+      } catch {
+        // An unreadable title stays undated and cannot match by year.
+      }
+    }
+  }
+  // Search answers best first, so among several titles of that name and
+  // year the first is the one meant.
   const dated = g.year
     ? same.filter((t) => t.year === g.year || (g.series && t.year !== undefined && Math.abs(t.year - g.year) <= 1))
     : same;
-  const pick = dated.length === 1 ? dated[0] : !g.year && same.length === 1 ? same[0] : undefined;
+  const pick = dated.length ? dated[0] : !g.year && (same.length === 1 || g.series) ? same[0] : undefined;
   const out: Match | null = pick
     ? {
         tmdbId: pick.tmdbId!,
@@ -248,6 +286,7 @@ function index(ctx: PluginContext, state: SyncState) {
   const seen = new Map<string, Match | null>();
   for (const f of state.videos) {
     const folders = pathOf(state, f);
+    if (folders.some((name) => EXTRAS.test(name.trim()))) continue;
     const g = identify(f.name, folders);
     const m = match(ctx, g, seen);
     const path = [...folders, f.name].join("/");
