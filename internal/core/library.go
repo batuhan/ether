@@ -24,10 +24,24 @@ const ArrCatalogueSourcePrefix = "arr:"
 
 func IsArrCatalogueSource(id string) bool { return strings.HasPrefix(id, ArrCatalogueSourcePrefix) }
 
-// ArrBacked reports whether the library takes its membership from a named
-// Radarr or Sonarr connection.
+// PutioCatalogueSourcePrefix identifies catalogue membership from the files
+// in a put.io account ("putio:<debrid provider id>:<movie|show>").
+const PutioCatalogueSourcePrefix = "putio:"
+
+func IsPutioCatalogueSource(id string) bool { return strings.HasPrefix(id, PutioCatalogueSourcePrefix) }
+
+// IsFileCatalogueSource reports a source whose library holds only the titles,
+// seasons and episodes it has files for: a Radarr or Sonarr connection, or a
+// put.io account. Their file state is kept in arr_titles.
+func IsFileCatalogueSource(id string) bool {
+	return IsArrCatalogueSource(id) || IsPutioCatalogueSource(id)
+}
+
+// ArrBacked reports whether the library takes its membership, and its
+// seasons and episodes, from the files one integration has: a Radarr or
+// Sonarr connection, or a put.io account.
 func (l Library) ArrBacked() bool {
-	return len(l.Sources) == 1 && IsArrCatalogueSource(l.Sources[0])
+	return len(l.Sources) == 1 && IsFileCatalogueSource(l.Sources[0])
 }
 
 // ListCatalogueSourcePrefix identifies a configured collection kind used

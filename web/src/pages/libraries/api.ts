@@ -319,7 +319,7 @@ export interface CatalogueSource {
   id: string;
   name: string;
   owner: string;
-  group: "builtin" | "plugin" | "stremio" | "arr" | "list" | "collection";
+  group: "builtin" | "plugin" | "stremio" | "arr" | "putio" | "list" | "collection";
   descriptor?: SourceDescriptor;
   parameters?: Source;
   integrationId?: string;

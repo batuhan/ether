@@ -171,4 +171,12 @@ func init() {
 			return newDebridge(cfg.APIKey, opts), nil
 		},
 	})
+	RegisterKind(KindInfo{
+		DefaultBaseURL: putioBase,
+		Kind:           config.DebridPutio, Label: "put.io",
+		TokenURL:     "https://app.put.io/settings/account/oauth/apps",
+		Blurb:        "Stream torrents put.io already has, and your put.io files.",
+		Capabilities: Capabilities{TorrentList: true},
+		factory:      simpleFactory(func(key string, opts ProviderOptions) Provider { return newPutio(key, opts) }),
+	})
 }

@@ -312,6 +312,23 @@ func (c *librariesConsole) setArrKindEnabled(w http.ResponseWriter, r *http.Requ
 	}
 }
 
+// requestFileSourceSync queues a Radarr, Sonarr or put.io source.
+func (a *App) requestFileSourceSync(w http.ResponseWriter, r *http.Request, id string) {
+	if core.IsPutioCatalogueSource(id) {
+		if _, ok := a.putioSource(id); !ok {
+			libError(w, http.StatusConflict, "This put.io account is not configured")
+			return
+		}
+		if err := a.queueCatalogueSync(r.Context(), id); err != nil {
+			libError(w, http.StatusInternalServerError, "Could not schedule a refresh")
+			return
+		}
+		libJSON(w, http.StatusAccepted, map[string]bool{"running": true})
+		return
+	}
+	a.requestArrSync(w, r, id)
+}
+
 func (a *App) requestArrSync(w http.ResponseWriter, r *http.Request, id string) {
 	if _, ok := a.arrConnection(id); !ok {
 		libError(w, http.StatusConflict, "This connection no longer exists")

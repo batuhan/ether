@@ -32,10 +32,11 @@ const (
 	DebridDebridLink = "debridlink"
 	DebridOffcloud   = "offcloud"
 	DebridDebridge   = "debridge"
+	DebridPutio      = "putio"
 )
 
 // DebridKinds lists the supported debrid services.
-var DebridKinds = []string{DebridRealDebrid, DebridTorBox, DebridAllDebrid, DebridPremiumize, DebridDebridLink, DebridOffcloud, DebridDebridge}
+var DebridKinds = []string{DebridRealDebrid, DebridTorBox, DebridAllDebrid, DebridPremiumize, DebridDebridLink, DebridOffcloud, DebridDebridge, DebridPutio}
 
 // debridKindAllowedFn is the operator-policy hook for debrid provider
 // kinds. Nil (the default) allows every registered kind. A policy layer

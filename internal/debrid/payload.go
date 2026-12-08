@@ -127,7 +127,7 @@ func DecodePayload(b []byte) (Payload, error) {
 	if p.Kind == config.DebridDebridge && p.Link != "" {
 		p.URL, p.Link, p.Expires = "", "", time.Time{}
 	}
-	if p.Size <= 0 || (p.InfoHash == "" && !(p.IsDirect() && p.Link != "")) {
+	if p.Size <= 0 || (p.InfoHash == "" && !(p.IsDirect() && p.Link != "") && !p.putioFile()) {
 		return Payload{}, errors.New("debrid: incomplete payload")
 	}
 	if p.Zip != nil {

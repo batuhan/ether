@@ -130,7 +130,7 @@ func TestHandlerKeepsLevelsAndBenignAttrs(t *testing.T) {
 }
 
 func TestEtherCredentialNames(t *testing.T) {
-	for _, name := range []string{"X-Ether-Stream-Token", "X-Ether-Read-Token", "X-Ether-Resolve-Token", "X-Ether-Viewer-Token", "stream_token", "read_token", "resolve_token", "viewer_token", "X-Plex-Token", "api_key", "X-Ether-Admin-Token", "X-Ether-Recovery-Token", "plugin_token", "share_token", "download_token"} {
+	for _, name := range []string{"X-Ether-Stream-Token", "X-Ether-Read-Token", "X-Ether-Resolve-Token", "X-Ether-Viewer-Token", "stream_token", "read_token", "resolve_token", "viewer_token", "X-Plex-Token", "api_key", "X-Ether-Admin-Token", "X-Ether-Recovery-Token", "plugin_token", "share_token", "download_token", "oauth_token"} {
 		for _, input := range []string{"/path?" + name + "=credential123", name + "=credential123", `{"` + name + `":"credential123"}`} {
 			if got := String(input); strings.Contains(got, "credential123") {
 				t.Errorf("%q leaked: %q", input, got)
@@ -299,5 +299,14 @@ func TestSinglePassRedactionAndUnwrap(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), Mask) {
 		t.Fatalf("expected redaction mask in %s", buf.String())
+	}
+}
+
+// put.io media URLs carry the account's download token as ?oauth_token=
+// (sdk/examples/putio).
+func TestPutioMediaURLIsRedacted(t *testing.T) {
+	got := String("open https://api.put.io/v2/files/11/stream?oauth_token=ABCDEF123456 failed")
+	if strings.Contains(got, "ABCDEF123456") || !strings.Contains(got, "/v2/files/11/stream") {
+		t.Fatalf("got %q", got)
 	}
 }

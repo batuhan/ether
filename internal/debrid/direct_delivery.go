@@ -55,6 +55,8 @@ func directKind(p Payload) bool {
 		return p.PlainAddonStream && !p.MediaLink && !p.PluginStream && p.StreamProvider == "" && len(p.Headers) == 0
 	case config.DebridTorBox:
 		return true
+	case config.DebridPutio:
+		return p.Redirectable
 	case config.DebridDebridge:
 		return p.Redirectable
 	}

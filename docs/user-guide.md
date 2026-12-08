@@ -293,6 +293,37 @@ automatically.
 Torrents whose video is inside RAR archives are skipped. A result that only
 offers a `.torrent` link costs one indexer download to read its hash.
 
+### put.io
+
+Add put.io under **Sources › Debrid** with an OAuth token: create an app at
+[app.put.io/settings/account/oauth/apps](https://app.put.io/settings/account/oauth/apps)
+and paste its token. put.io then works two ways.
+
+- **As a debrid service.** put.io has no availability check, so a release is
+  tried by adding its magnet. A torrent put.io already holds finishes at once
+  and plays; one it would have to download is cancelled again while
+  **Cached torrents only** is on. Releases from put.io rank after releases a
+  service confirmed as cached.
+- **As a library of your put.io files.** Each put.io account adds two
+  catalogue sources, *put.io — Name movies* and *put.io — Name shows*. Create
+  a library from one under **Libraries** to see the titles your put.io
+  account has video files for, and for shows only the seasons and episodes
+  it has. Ether reads the whole account hourly (or on **Sync**), names each
+  video from its file name or, for a bare `S01E03.mkv`, from its folders,
+  and matches it to a catalogue title by name and year. Samples and
+  `Featurettes`, `Extras` or similar folders are skipped. A video plays from
+  put.io directly: nothing is downloaded or transcoded.
+
+Playback reads the original file from put.io's CDN with byte ranges. With
+**Media delivery** on Auto or Redirect, players fetch put.io directly instead
+of Ether relaying the bytes. Redirect sends every play there; Auto does so
+for remote viewers, and for viewers on your network or VPN only on an
+uncached start once put.io has served a redirected play in the past hour. The link a
+player receives carries put.io's download token, which opens every file in
+the account; Ether never hands players the OAuth token. If you share Ether
+with people who should not hold that token, set **Media delivery** to Relay:
+every byte then passes through Ether and the token stays on the server.
+
 ### Stremio addons as sources
 
 Under **Sources › Indexers**, choose **Add indexer › Stremio addon URL…**

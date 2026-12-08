@@ -63,14 +63,14 @@ func libraryCatalogueSources(libs []core.Library, picker bool) []catalogueSource
 }
 
 func scheduledCatalogueSource(id string) bool {
-	return core.IsArrCatalogueSource(id) || strings.HasPrefix(id, core.ListCatalogueSourcePrefix)
+	return core.IsFileCatalogueSource(id) || strings.HasPrefix(id, core.ListCatalogueSourcePrefix)
 }
 
 // Mark the source due. Membership stays readable while the scheduler works.
 func (a *App) queueCatalogueSync(ctx context.Context, id string) error {
 	key := core.CatalogueSourceStorageKey(id)
 	var err error
-	if core.IsArrCatalogueSource(id) {
+	if core.IsFileCatalogueSource(id) {
 		_, err = a.db.ExecContext(ctx, `INSERT INTO libraries_catalogue_state(source_id,refreshed) VALUES(?,?)
 			ON CONFLICT(source_id) DO UPDATE SET refreshed=excluded.refreshed,listed=0,last_error=''
 			WHERE libraries_catalogue_state.refreshed<>excluded.refreshed`, key, arrCatalogueSyncing)
@@ -127,6 +127,11 @@ func (a *App) refreshDueCatalogueSources(ctx context.Context) {
 		seen[id] = true
 		if core.IsArrCatalogueSource(id) {
 			if _, ok := a.arrConnection(id); !ok {
+				return
+			}
+		}
+		if core.IsPutioCatalogueSource(id) {
+			if _, ok := a.putioSource(id); !ok {
 				return
 			}
 		}

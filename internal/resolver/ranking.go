@@ -414,7 +414,7 @@ func sameProfilePreferenceTier(a, b candidate) bool {
 // owner granted it (the plugin:<id>:file:<path> GUID), as opposed to a
 // stream or download it found elsewhere.
 func grantedLocalFile(rel core.Release) bool {
-	if rel.Protocol == "direct" && strings.HasPrefix(rel.GUID, "arr-file:") {
+	if rel.Protocol == "direct" && (strings.HasPrefix(rel.GUID, "arr-file:") || strings.HasPrefix(rel.GUID, "putio-file:")) {
 		return true
 	}
 	rest, ok := strings.CutPrefix(rel.GUID, "plugin:")
