@@ -1,6 +1,6 @@
 {
   "id": "tv.ether.examples.putio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "put.io",
   "description": "Your put.io files as Ether movies and shows, streamed from put.io with no download and no transcode.",
   "types": [

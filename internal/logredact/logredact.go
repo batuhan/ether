@@ -32,7 +32,7 @@ var sensitive = map[string]bool{
 	"xetherrecoverytoken": true, "recoverytoken": true, "recoverycode": true,
 	"xetherstreamtoken": true, "streamtoken": true, "xetherreadtoken": true, "readtoken": true,
 	"xetherresolvetoken": true, "resolvetoken": true, "xetherviewertoken": true, "viewertoken": true,
-	"plugintoken": true, "sharetoken": true, "downloadtoken": true,
+	"plugintoken": true, "sharetoken": true, "downloadtoken": true, "oauthtoken": true,
 	"credential": true, "xetherplugincredential": true, "xetherbackuppassword": true, "xetherpick": true, "xembytoken": true, "xembyauthorization": true, "xmediabrowsertoken": true, "xroomtoken": true, "jointoken": true, "roomaccesstoken": true, "opentoken": true, "ticket": true, "code": true, "devicecode": true, "pincode": true, "codeverifier": true, "invite": true, "secrets": true, "tag": true, "imagetags": true, "backdropimagetags": true,
 	"username": true, "password": true, "passwd": true, "pwd": true, "pw": true, "newpw": true, "currentpw": true, "currentpassword": true, "pass": true, "passkey": true, "authkey": true, "torrentpass": true,
 	"secret": true, "clientsecret": true, "apikey": true, "xapikey": true, "apitoken": true,

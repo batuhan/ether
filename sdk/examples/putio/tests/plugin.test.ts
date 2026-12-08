@@ -43,7 +43,22 @@ const pages = [
   },
 ];
 
-function host() {
+type Plugin = ReturnType<typeof createPlugin>;
+
+// runSync drives the sync job the way Ether does: it calls the job again
+// with each answer's continuation until the job is done or fails.
+async function runSync(p: Plugin) {
+  let continuation: unknown;
+  for (let calls = 1; calls <= 1000; calls++) {
+    const r = await p.dispatch({ method: "POST", path: "/ether/job/sync", body: continuation ? { continuation } : {} });
+    const body = r.body as any;
+    if (r.status !== 200 || body.done || body.continueInMs === undefined) return { ...r, calls };
+    continuation = body.continuation;
+  }
+  throw new Error("sync did not finish");
+}
+
+function host(listing = pages) {
   const requests: { url: string; method?: string; body?: string; auth?: string }[] = [];
   const h = createMockHostClient({
     secrets: new Map([["token", "oauth-secret"]]),
@@ -63,7 +78,7 @@ function host() {
       if (req.url.endsWith("/account/info")) {
         return { status: 200, headers: {}, body: JSON.stringify({ info: { username: "me" } }) };
       }
-      const page = req.url.includes("/files/list/continue") ? pages[1] : pages[0];
+      const page = req.url.includes("/files/list/continue") ? listing[1] : listing[0];
       return { status: 200, headers: {}, body: JSON.stringify(page) };
     },
   });
@@ -84,6 +99,17 @@ test("release and folder names become catalogue guesses", () => {
   });
   assert.deepEqual(guess("The Office (US) 3x07.mkv"), { title: "The Office", series: true, season: 3, episode: 7 });
   assert.deepEqual(guess("Blade Runner 2049 (2017).mkv"), { title: "Blade Runner 2049", year: 2017, series: false });
+  // Title words that are also release words stay in the title.
+  assert.deepEqual(guess("Charlottes.Web.2006.1080p.BluRay.mkv"), {
+    title: "Charlottes Web",
+    year: 2006,
+    series: false,
+  });
+  assert.deepEqual(guess("A.Complete.Unknown.2024.2160p.WEB-DL.mkv"), {
+    title: "A Complete Unknown",
+    year: 2024,
+    series: false,
+  });
   assert.deepEqual(identify("S01E03.mkv", ["Severance", "Season 1"]), {
     title: "Severance",
     series: true,
@@ -97,14 +123,25 @@ test("release and folder names become catalogue guesses", () => {
     season: 1,
     episode: 3,
   });
+  assert.deepEqual(identify("S01E02 The Casino.mkv", ["Mythic Quest. Raven's Banquet Season 1"]), {
+    title: "Mythic Quest Raven's Banquet",
+    series: true,
+    season: 1,
+    episode: 2,
+  });
+  assert.equal(guess("The Rookie (2018) Season 8 S08 (1080p AMZN WEB-DL x265)").title, "The Rookie");
+  // Codec and audio numbers are not episode numbers.
+  assert.equal(identify("Pilot.HDTV.x264.mkv", ["Lost", "Season 1"]).episode, undefined);
+  assert.equal(identify("Pilot.WEB-DL.DDP5.1.H.264.mkv", ["Lost", "Season 1"]).episode, undefined);
+  assert.equal(identify("E05 Pilot.mkv", ["Lost", "Season 1"]).episode, 5);
 });
 
 test("sync lists the whole account, matches titles, and streams through put.io", async () => {
   const { h, requests } = host();
   const p = createPlugin(h);
 
-  const first = await p.dispatch({ method: "POST", path: "/ether/job/sync", body: {} });
-  assert.equal((first.body as any).done, true);
+  const done = await runSync(p);
+  assert.equal((done.body as any).done, true);
   assert.match(requests[0].url, /\/files\/list\?parent_id=-1&per_page=1000&file_type=FOLDER,VIDEO$/);
   assert.equal(requests[0].auth, "Bearer oauth-secret");
   assert.equal(requests[1].method, "POST");
@@ -122,7 +159,7 @@ test("sync lists the whole account, matches titles, and streams through put.io",
 
   const movie = await p.dispatch({ path: "/stream/movie/tmdb%3A329865.json" });
   const streams = (movie.body as any).streams;
-  assert.equal(streams.length, 1, "the sample file is skipped");
+  assert.equal(streams.length, 1, "the sample and the featurette are skipped");
   assert.deepEqual(streams[0].ether, {
     lazy: true,
     id: "11",
@@ -149,12 +186,64 @@ test("sync lists the whole account, matches titles, and streams through put.io",
   assert.equal((page.body as any).data.u0, "Unknown home video.mp4");
 });
 
-test("a stale index entry is removed on the next sync", async () => {
+test("the key count stays bounded, and only the current generation is kept", async () => {
   const { h } = host();
   const p = createPlugin(h);
-  h.state.kv.set("index:movie:1", JSON.stringify({ files: [{ id: 1 }] }));
-  await p.dispatch({ method: "POST", path: "/ether/job/sync", body: {} });
-  assert.equal(h.state.kv.has("index:movie:1"), false);
+  h.state.kv.set("b:99:3", "{}"); // an interrupted older sync's bucket
+  await runSync(p);
+  const after1 = [...h.state.kv.keys()].sort();
+  // Matching is repeated at least daily even when nothing changed.
+  const current = JSON.parse(h.state.kv.get("current")!);
+  h.state.kv.set("current", JSON.stringify({ ...current, matchedAt: 0 }));
+  await runSync(p);
+  const after2 = [...h.state.kv.keys()].sort();
+  assert.ok(!after1.includes("b:99:3"), "stale generations are removed");
+  assert.equal(after2.length, after1.length, "a second sync replaces the first one's keys");
+  assert.ok(after2.length <= 64 + 8, `${after2.length} keys`);
+  assert.ok(!after2.some((k) => k.startsWith("chunk:") || k.startsWith("folders:")), "listing chunks are dropped");
+});
+
+test("an unchanged listing keeps the index without matching again", async () => {
+  const { h } = host();
+  let searches = 0;
+  const search = h.catalog.search;
+  h.catalog.search = (...a: Parameters<typeof search>) => {
+    searches++;
+    return search(...a);
+  };
+  const p = createPlugin(h);
+  await runSync(p);
+  const first = searches;
+  const r = await runSync(p);
+  assert.match((r.body as any).progress, /unchanged/);
+  assert.equal(searches, first, "no catalogue searches on an unchanged listing");
+  const movie = await p.dispatch({ path: "/stream/movie/tmdb%3A329865.json" });
+  assert.equal((movie.body as any).streams.length, 1);
+});
+
+test("a large account syncs in bounded steps", async () => {
+  // 30 pages of 1,000 videos: two listing steps of at most 20 pages.
+  const many = Array.from({ length: 30 }, (_, n) => ({
+    files: Array.from({ length: 1000 }, (_, i) =>
+      video(n * 1000 + i + 1, `Home.Video.${String(n * 1000 + i).padStart(6, "0")}.Clip.mp4`, 0),
+    ),
+    cursor: n < 29 ? `p${n + 1}` : null,
+  }));
+  const h = createMockHostClient({
+    secrets: new Map([["token", "oauth-secret"]]),
+    httpHandler: (req) => {
+      const at = req.body ? Number(/cursor=p(\d+)/.exec(req.body)![1]) : 0;
+      return { status: 200, headers: {}, body: JSON.stringify(many[at]) };
+    },
+  });
+  const p = createPlugin(h);
+  const r = await runSync(p);
+  assert.equal((r.body as any).done, true);
+  const largest = Math.max(...[...h.state.kv.values()].map((v) => v.length));
+  assert.ok(largest < 2_000_000, `largest stored value ${largest} bytes`);
+  const page = await p.dispatch({ path: "/ether/view/library" });
+  assert.equal((page.body as any).data.unmatched, "30000", "the page counts every unmatched video");
+  assert.ok(JSON.parse(h.state.kv.get("unmatched")!).length <= 2000, "but lists a bounded number");
 });
 
 test("without a token the plugin asks for setup and does not call put.io", async () => {
@@ -175,20 +264,33 @@ test("the hourly schedule hands the listing to a continuation job", async () => 
   assert.equal(requests.length, 0);
 });
 
-test("a rejected token and a rate limit are reported as auth and rate_limited", async () => {
-  for (const [status, code] of [
-    [401, "auth"],
-    [429, "rate_limited"],
-  ] as const) {
-    const h = createMockHostClient({
-      secrets: new Map([["token", "oauth-secret"]]),
-      httpHandler: () => ({ status, headers: {}, body: "{}" }),
-    });
-    const r = await createPlugin(h).dispatch({ method: "POST", path: "/ether/job/sync", body: {} });
-    assert.equal(r.status, status);
-    assert.equal((r.body as any).error.code, code);
-    assert.ok(!JSON.stringify(r.body).includes("oauth-secret"));
-  }
+test("a rejected token fails as auth; a rate limit waits and resumes", async () => {
+  const rejected = createMockHostClient({
+    secrets: new Map([["token", "oauth-secret"]]),
+    httpHandler: () => ({ status: 401, headers: {}, body: "{}" }),
+  });
+  const r = await createPlugin(rejected).dispatch({ method: "POST", path: "/ether/job/sync", body: {} });
+  assert.equal(r.status, 401);
+  assert.equal((r.body as any).error.code, "auth");
+  assert.ok(!JSON.stringify(r.body).includes("oauth-secret"));
+
+  let limited = 1;
+  const { h } = host();
+  const handler = h.state.httpHandler;
+  h.state.httpHandler = (req) => {
+    if (req.url.includes("/files/list/continue") && limited-- > 0) {
+      return { status: 429, headers: { "X-Ratelimit-Reset": String(Math.floor(Date.now() / 1000) + 30) }, body: "{}" };
+    }
+    return handler(req);
+  };
+  const p = createPlugin(h);
+  const first = await p.dispatch({ method: "POST", path: "/ether/job/sync", body: {} });
+  const body = first.body as any;
+  assert.ok(body.continueInMs >= 1000 && body.continueInMs <= 300_000, `waits ${body.continueInMs} ms`);
+  const done = await runSync(p);
+  assert.equal((done.body as any).done, true);
+  const movie = await p.dispatch({ path: "/stream/movie/tmdb%3A329865.json" });
+  assert.equal((movie.body as any).streams.length, 1, "the sync resumed after the wait");
 });
 
 test("same-named titles are told apart by the year in their details", async () => {
@@ -209,19 +311,26 @@ test("same-named titles are told apart by the year in their details", async () =
       status: 200,
       headers: {},
       body: JSON.stringify({
-        files: [video(1, "Ballerina.2025.2160p.WEB.x265.mkv", 0), video(2, "Search.Party.S03E01.720p.WEBRip.mkv", 0)],
+        files: [
+          video(1, "Ballerina.2025.2160p.WEB.x265.mkv", 0),
+          video(2, "Search.Party.S03E01.720p.WEBRip.mkv", 0),
+          video(3, "Mythic Quest Ravens Banquet S01E01.mp4", 0),
+        ],
         cursor: null,
       }),
     }),
   });
+  // Ether's search also finds a title whose name starts the query ("Mythic
+  // Quest" for "Mythic Quest Ravens Banquet"); the mock matches substrings.
+  const search = h.catalog.search;
+  h.catalog.search = (q: string, limit?: number, offset?: number) =>
+    q.startsWith("Mythic Quest") ? search("Mythic Quest", limit, offset) : search(q, limit, offset);
   const p = createPlugin(h);
-  await p.dispatch({ method: "POST", path: "/ether/job/sync", body: {} });
+  await runSync(p);
   const movie = await p.dispatch({ path: "/stream/movie/tmdb%3A541671.json" });
   assert.equal((movie.body as any).streams[0].ether.id, "1");
   const ep = await p.dispatch({ path: "/stream/series/tmdb%3A66185%3A3%3A1.json" });
-  assert.equal(
-    (ep.body as any).streams[0].ether.id,
-    "2",
-    "a show named without a year takes the first, most popular one",
-  );
+  assert.equal((ep.body as any).streams[0].ether.id, "2", "a show named without a year takes the first one");
+  const renamed = await p.dispatch({ path: "/stream/series/tmdb%3A94951%3A1%3A1.json" });
+  assert.equal((renamed.body as any).streams[0].ether.id, "3", "a show's old, longer name matches its current one");
 });

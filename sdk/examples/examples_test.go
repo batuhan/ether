@@ -334,8 +334,24 @@ func TestPutioHostedSyncAndOpen(t *testing.T) {
 		}
 		return string(r.Body)
 	}
-	if got := call("POST", "/ether/job/sync"); !strings.Contains(got, `"done":true`) {
-		t.Fatalf("sync = %s", got)
+	// Drive the sync job's continuation as Ether does.
+	body := `{}`
+	for steps := 0; ; steps++ {
+		r, e := rt.Call(context.Background(), plugins.Request{Method: "POST", Path: "/ether/job/sync", Body: json.RawMessage(body)})
+		if e != nil || r.Status != 200 || steps > 20 {
+			t.Fatalf("sync step %d: %d %s %v", steps, r.Status, r.Body, e)
+		}
+		var step struct {
+			Done         bool            `json:"done"`
+			Continuation json.RawMessage `json:"continuation"`
+		}
+		if err := json.Unmarshal(r.Body, &step); err != nil {
+			t.Fatal(err)
+		}
+		if step.Done {
+			break
+		}
+		body = `{"continuation":` + string(step.Continuation) + `}`
 	}
 	if got := h.fetched[0]; got.Headers["Authorization"] != "Bearer oauth-secret" || !strings.Contains(got.URL, "parent_id=-1") {
 		t.Fatalf("list request = %+v", got)

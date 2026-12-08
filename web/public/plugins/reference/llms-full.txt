@@ -53753,7 +53753,7 @@ This hosted source plugin turns the videos in your put.io account into Ether mov
 
 ## How it works
 
-1. **Sync** (hourly, or **Sync put.io** on the plugin page) lists the whole account in one cursor walk (`GET /v2/files/list?parent_id=-1&file_type=FOLDER,VIDEO`), 1,000 files a page and 20 pages per job step.
+1. **Sync** (hourly, or **Sync put.io** on the plugin page) lists the whole account in one cursor walk (`GET /v2/files/list?parent_id=-1&file_type=FOLDER,VIDEO`), 1,000 files a page and 20 pages per job step, each step stored as its own chunk. Matching then runs one chunk per job step into 64 title buckets. The new index replaces the old one only once it is complete, so playback always reads a whole index and the plugin keeps a bounded number of keys whatever the account size. A listing identical to the last one skips matching (it still re-matches at least daily). A put.io rate limit pauses the job and resumes the same step.
 2. Each video is named from its file name, or from its folders when the file name carries no title (`Severance/Season 1/S01E03.mkv`), and matched to one catalogue title by normalized title, kind and year. When several titles share the name, the year decides, reading up to five titles' details for years the search index lacks; among equals the catalogue's first answer wins. A show still released under an older, longer name ("Mythic Quest Ravens Banquet") matches the one show whose current name starts it. Samples, trailers and bonus-material folders are skipped. Videos that match nothing are listed on the plugin page.
 3. The plugin offers two catalogue lists, **Movies on put.io** and **Shows on put.io**. Create a library from each under **Libraries** to see only what is in your account; the titles also stay playable in the regular Movies and TV Shows libraries.
 4. `/stream` answers a lazy stream per matching file. On Play, `/ether/open/{id}` returns `https://api.put.io/v2/files/{id}/stream?oauth_token=<download token>`. The download token is put.io's media-only token (`GET /v2/account/info?download_token=1`), kept as a sealed plugin secret and never written to KV or a stream answer.
@@ -53764,14 +53764,21 @@ Run `go run ./cmd/ether plugin check sdk/examples/putio` and `go run ./cmd/ether
 
 Run the offline tests with `node --test sdk/examples/putio/tests/plugin.test.ts` and `go test ./sdk/examples -run TestPutio`.
 
+## Playback path
+
+`/ether/open` answers the put.io URL, and Ether reads it with range requests on the server: clients receive Ether's own media URL and never see the token, and every byte of playback passes through the Ether server. When put.io's storage link expires, Ether re-reads the `api.put.io` link. A rotated download token (after a password change) is fetched again on the next Play.
+
+Ether checks a plugin's lazy-stream URL against configured indexer hosts and private addresses, not against `permissions.network`; `api.put.io` and `*.put.io` are declared for the plugin's own API calls.
+
 ## Limits
 
 - Each list syncs up to 2,000 titles (the list-source ceiling).
 - Matching needs the title in Ether's catalogue and a name close to it. A file that matches nothing stays unmatched; rename it or its folder on put.io and sync again.
 - Episodes need `S01E02`, `1x02`, or a `Season N` folder with a numbered file.
-- put.io rate-limits API calls per token. A rate-limited sync fails and the next hourly run starts it again from the beginning.
+- The plugin page lists up to 2,000 unmatched videos and counts the rest.
+- The plugin declares `ether.stremio: true`: a native plugin may otherwise not be both a stream source and a catalogue list. Ether therefore never switches it off after repeated failures (a revoked token shows as an error in plugin health instead), and the install review says it connects to the add-on it was made from.
 - Bonus material in `Featurettes`, `Extras`, `Deleted Scenes` and similar folders is not offered as the title.
-- The offline tests do not reach put.io. A live run against a 2.3 TB account (1,068 videos) synced in about 10 seconds, matched 74 movies and 38 shows, and left 17 videos unmatched (home videos, a misspelled show name, and three titles the catalogue search did not return). Plex `/library/parts` range reads at a 60 GB offset returned the same bytes as put.io.
+- The offline tests do not reach put.io. A live run against a 2.3 TB account (1,068 videos) matched 75 movies and 38 shows, and left 16 videos unmatched (home videos, a misspelled show name, and three titles the catalogue search did not return). Plex `/library/parts` range reads at a 60 GB offset returned the same bytes as put.io.
 
 
 ## Source: sdk/examples/putio/manifest.json
@@ -53779,7 +53786,7 @@ Run the offline tests with `node --test sdk/examples/putio/tests/plugin.test.ts`
 ``````
 {
   "id": "tv.ether.examples.putio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "put.io",
   "description": "Your put.io files as Ether movies and shows, streamed from put.io with no download and no transcode.",
   "types": [
@@ -53924,9 +53931,17 @@ import en from "./i18n/en.json" with { type: "json" };
 // be dropped across origins.
 const API = "https://api.put.io/v2";
 const PAGE = 1000;
-// One sync step reads at most this many pages before handing the cursor to
-// the next job call, so a large account never runs into one call's budget.
+// One listing step reads at most this many pages and stores them as one
+// chunk, so no stored value grows with the size of the account.
 const PAGES_PER_STEP = 20;
+// The index lives in a fixed number of buckets per generation, so the key
+// count never depends on how many titles the account holds.
+const BUCKETS = 64;
+// A sync whose listing is unchanged skips matching, but matches again at
+// least this often so titles the catalogue learns later are picked up.
+const REMATCH_MS = 24 * 3600 * 1000;
+// The plugin page lists at most this many unmatched videos.
+const MAX_UNMATCHED = 2000;
 const VIDEO = /\.(mkv|mp4|m4v|avi|mov|ts|m2ts|webm|wmv|mpg|mpeg)$/i;
 const EPISODE = /(?:^|[^a-z0-9])s(\d{1,2})[ ._-]?e(\d{1,3})(?:[ ._-]?e(\d{1,3}))?/i;
 const ALT_EPISODE = /(?:^|[^a-z0-9])(\d{1,2})x(\d{2,3})(?:[^a-z0-9]|$)/i;
@@ -53934,22 +53949,31 @@ const SAMPLE = /(^|[^a-z])(sample|trailer|featurette)([^a-z]|$)/i;
 // Bonus material folders, as Plex and Jellyfin name them: their videos are
 // not the title itself.
 const EXTRAS = /^(featurettes?|extras?|deleted scenes|behind the scenes|interviews?|shorts|bonus|trailers?|other)$/i;
-// Release tags that end the title part of a file or folder name.
+// Release tags that end the title part of a name. Only tags no title uses
+// as a word are listed: "web", "complete" or "extended" can be part of a
+// title ("Charlotte's Web"), and the year ends the title before them anyway.
 const TAGS =
-  /\b(2160p|1080p|1080i|720p|576p|480p|4k|uhd|hdr|hdr10|dv|dovi|web[ .-]?dl|webrip|web|bluray|blu[ .-]?ray|bdrip|brrip|remux|hdtv|dvdrip|x264|x265|h ?264|h ?265|hevc|avc|aac|ac3|eac3|ddp?5|dts|truehd|atmos|proper|repack|extended|unrated|imax|complete|season|multi|dual)\b/i;
+  /\b(2160p|1080p|1080i|720p|576p|480p|uhd|hdr10\+?|dovi|web[ .-]?dl|webrip|bluray|blu[ .-]?ray|bdrip|brrip|remux|hdtv|dvdrip|x264|x265|h ?264|h ?265|hevc|aac|ac3|eac3|ddp?5|dts|truehd)\b/i;
 
-type PutioFile = {
-  id: number;
-  parent_id: number | null;
-  name: string;
-  size: number;
-  file_type: string;
-  extension?: string;
-};
+type PutioFile = { id: number; parent_id: number | null; name: string; size: number; file_type: string };
+// A listed video, stored compactly: id, parent folder id, name, size.
+type Video = [number, number | null, string, number];
 type Entry = { id: number; name: string; size: number; season?: number; episode?: number; path: string };
 type Guess = { title: string; year?: number; season?: number; episode?: number; series: boolean };
 type Match = { tmdbId: number; type: "movie" | "series"; title: string; year?: number };
-type SyncState = { cursor?: string; folders: Record<string, { n: string; p: number | null }>; videos: PutioFile[] };
+type Bucket = Record<string, { match: Match; files: Entry[] }>;
+// The sync job's continuation: which phase it is in and where it stopped.
+type Step = {
+  phase: "list" | "index";
+  gen: number;
+  chunk: number;
+  chunks?: number;
+  cursor?: string;
+  hash?: number;
+  videos?: number;
+};
+type Current = { gen: number; hash: number; matchedAt: number; version?: string };
+type Synced = { at: string; videos: number; movies: number; shows: number; unmatched: number };
 
 const read = <T>(v: unknown): T => v as T;
 const parse = <T>(value: string | null, fallback: T): T => {
@@ -54027,21 +54051,24 @@ function downloadToken(ctx: PluginContext): string {
 }
 
 // guess turns a release or folder name into a catalogue query: the words
-// before the year or the first release tag, with dots and underscores as spaces.
+// before the episode marker, the release year or the first release tag, with
+// dots and underscores as spaces. The year is found before tags, so a title
+// word that is also a tag ("Charlottes.Web.2006") stays in the title.
 export function guess(name: string): Guess {
   const base = name.replace(VIDEO, "").replace(/[._]+/g, " ").replace(/\s+/g, " ").trim();
   const ep = base.match(EPISODE) ?? base.match(ALT_EPISODE);
-  let cut = base.length;
-  if (ep && ep.index !== undefined) cut = Math.min(cut, ep.index);
-  const tag = base.match(TAGS);
-  if (tag && tag.index !== undefined && tag.index > 0) cut = Math.min(cut, tag.index);
-  // The release year is the last one before the tags, so a year inside the
-  // title ("Blade Runner 2049 (2017)") stays part of it.
-  const years = [...base.slice(0, cut).matchAll(/(?<=^|[\s([])((?:19|20)\d{2})(?=[\s)\]]|$)/g)].filter(
+  let cut = ep?.index ?? base.length;
+  // "Season 1" and "S01" (a season pack's folder) end the title too.
+  const tag = base.match(TAGS) ?? base.match(/\b(?:season\s*\d{1,2}|s\d{1,2})\b/i);
+  const tagAt = tag?.index !== undefined && tag.index > 0 ? tag.index : base.length;
+  // The release year is the last one before the episode marker and the
+  // first tag, so a year inside the title ("Blade Runner 2049 (2017)")
+  // stays part of it.
+  const years = [...base.slice(0, Math.min(cut, tagAt)).matchAll(/(?<=^|[\s([])((?:19|20)\d{2})(?=[\s)\]]|$)/g)].filter(
     (m) => m.index! > 0,
   );
   const year = years.at(-1);
-  if (year) cut = Math.min(cut, year.index!);
+  cut = Math.min(cut, year ? year.index! : tagAt);
   const title = base
     .slice(0, cut)
     .replace(/[[(][^\])]*[\])]?/g, " ")
@@ -54088,7 +54115,8 @@ export function match(ctx: PluginContext, g: Guess, seen: Map<string, Match | nu
   if (seen.has(memo)) return seen.get(memo) ?? undefined;
   const found = read<{ titles: CatalogTitleSummary[] }>(ctx.ether.catalog.search(g.title, 20, 0)).titles || [];
   const wanted = norm(g.title);
-  const kind = found.filter((t) => t.tmdbId && kindMatches(t.type, g.series));
+  // Copies: years read below are filled in on these, not on the host's answer.
+  const kind = found.filter((t) => t.tmdbId && kindMatches(t.type, g.series)).map((t) => ({ ...t }));
   let same = kind.filter((t) => norm(t.title) === wanted);
   // A show renamed after its first seasons ("Mythic Quest: Raven's Banquet"
   // is now "Mythic Quest") keeps its old name in release names: take the one
@@ -54126,18 +54154,25 @@ export function match(ctx: PluginContext, g: Guess, seen: Map<string, Match | nu
   return out ?? undefined;
 }
 
+type Folders = Record<string, { n: string; p: number | null }>;
+
 // pathOf is a file's folder chain below the put.io root, outermost first.
-function pathOf(state: SyncState, f: PutioFile): string[] {
+function pathOf(folders: Folders, parent: number | null): string[] {
   const out: string[] = [];
-  let p = f.parent_id;
+  let p = parent;
   for (let depth = 0; p && depth < 16; depth++) {
-    const folder = state.folders[String(p)];
+    const folder = folders[String(p)];
     if (!folder) break;
     out.unshift(folder.n);
     p = folder.p;
   }
   return out;
 }
+
+// An episode number in a file named inside a "Season N" folder: a leading
+// number ("03 - Who Is Alive.mkv") or one after e, ep or episode. Codec and
+// audio tags are not read as numbers ("H.264", "DDP5.1").
+const FOLDER_EPISODE = /^(?:e|ep|episode)?\s*(\d{1,3})(?![\d.])|(?:^|[^a-z])(?:e|ep|episode)\s*(\d{1,3})(?!\d)/i;
 
 // identify guesses a video from its own name and, when that names no title
 // (as in "S01E02.mkv" or "01.mkv"), from its folders, innermost first.
@@ -54149,8 +54184,10 @@ export function identify(name: string, folders: string[]): Guess {
     if (!up.title || /^(season|series|s)\s*\d+$/i.test(up.title)) continue;
     if (own.series) return { ...up, series: true, season: own.season, episode: own.episode };
     const season = folders[i + 1]?.match(/season\s*(\d{1,2})|^s(\d{1,2})$/i);
-    const ep = name.match(/(?:^|[^0-9])(?:e|ep|episode\s*)?(\d{1,3})(?:[^0-9]|$)/i);
-    if (season && ep) return { ...up, series: true, season: Number(season[1] ?? season[2]), episode: Number(ep[1]) };
+    const ep = name.replace(VIDEO, "").replace(/[._]+/g, " ").trim().match(FOLDER_EPISODE);
+    if (season && ep) {
+      return { ...up, series: true, season: Number(season[1] ?? season[2]), episode: Number(ep[1] ?? ep[2]) };
+    }
     return up.year || !own.title ? up : own;
   }
   return own;
@@ -54168,89 +54205,232 @@ export function releaseName(file: string, m: Match, g: Guess): string {
   return [m.title, id, rest].filter(Boolean).join(" ");
 }
 
-function listStep(ctx: PluginContext, state: SyncState) {
-  for (let pages = 0; pages < PAGES_PER_STEP; pages++) {
-    const page = state.cursor
-      ? api(ctx, "POST", "/files/list/continue", { cursor: state.cursor, per_page: String(PAGE) })
-      : api(ctx, "GET", `/files/list?parent_id=-1&per_page=${PAGE}&file_type=FOLDER,VIDEO`);
-    for (const f of (page?.files ?? []) as PutioFile[]) {
-      if (f.file_type === "FOLDER") state.folders[String(f.id)] = { n: f.name, p: f.parent_id };
-      else if (f.file_type === "VIDEO" && VIDEO.test(f.name) && !SAMPLE.test(f.name)) {
-        state.videos.push({ id: f.id, parent_id: f.parent_id, name: f.name, size: f.size, file_type: "VIDEO" });
-      }
-    }
-    state.cursor = page?.cursor || undefined;
-    if (!state.cursor) return true;
+// Keys. A generation's index is written in full before "current" names it,
+// and only then are the previous generation's keys deleted, so readers
+// always see one complete index and the key count stays bounded:
+//   current                     {gen, hash, matchedAt}
+//   synced                      counts shown on the plugin page
+//   unmatched                   up to MAX_UNMATCHED paths
+//   folders:<gen>               every folder, {id: {n, p}}
+//   chunk:<gen>:<n>             listed videos, one chunk per listing step
+//   b:<gen>:<0..BUCKETS-1>      matched titles hashed into buckets
+//   titles:<gen>                the matched titles, for the catalogue lists
+const bucketOf = (key: string) => {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) | 0;
+  return Math.abs(h) % BUCKETS;
+};
+const titleKey = (type: string, tmdbId: number | string) => `${type}:${tmdbId}`;
+const current = (ctx: PluginContext) => parse<Current | null>(ctx.ether.kv.get("current"), null);
+
+// dropGeneration deletes every key of one generation.
+function dropGeneration(ctx: PluginContext, gen: number) {
+  for (const prefix of [
+    `folders:${gen}`,
+    `chunk:${gen}:`,
+    `b:${gen}:`,
+    `titles:${gen}`,
+    `seen:${gen}`,
+    `unmatched:${gen}`,
+    `unmatchedTotal:${gen}`,
+  ]) {
+    for (const key of read<string[]>(ctx.ether.kv.list(prefix))) ctx.ether.kv.delete(key);
   }
-  return false;
 }
 
-// index groups the listed videos by catalogue title and writes one KV entry
-// per title, replacing the previous sync's.
-function index(ctx: PluginContext, state: SyncState) {
-  const byTitle: Record<string, { match: Match; files: Entry[] }> = {};
-  const unmatched: string[] = [];
-  const seen = new Map<string, Match | null>();
-  for (const f of state.videos) {
-    const folders = pathOf(state, f);
-    if (folders.some((name) => EXTRAS.test(name.trim()))) continue;
-    const g = identify(f.name, folders);
+// hashVideos fingerprints the listing (ids, names, sizes, folders), so an
+// unchanged account can skip matching.
+function hashVideos(h: number, videos: Video[]) {
+  for (const v of videos) {
+    const s = `${v[0]}/${v[1]}/${v[2]}/${v[3]};`;
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  }
+  return h;
+}
+
+// listStep reads up to PAGES_PER_STEP pages and stores them as one chunk.
+function listStep(ctx: PluginContext, step: Step): Step | "done" {
+  const videos: Video[] = [];
+  const folders = parse<Folders>(ctx.ether.kv.get(`folders:${step.gen}`), {});
+  let cursor = step.cursor;
+  let done = false;
+  for (let pages = 0; pages < PAGES_PER_STEP; pages++) {
+    const page = cursor
+      ? api(ctx, "POST", "/files/list/continue", { cursor, per_page: String(PAGE) })
+      : api(ctx, "GET", `/files/list?parent_id=-1&per_page=${PAGE}&file_type=FOLDER,VIDEO`);
+    for (const f of (page?.files ?? []) as PutioFile[]) {
+      if (f.file_type === "FOLDER") folders[String(f.id)] = { n: f.name, p: f.parent_id };
+      else if (f.file_type === "VIDEO" && VIDEO.test(f.name) && !SAMPLE.test(f.name)) {
+        videos.push([f.id, f.parent_id, f.name, f.size]);
+      }
+    }
+    cursor = page?.cursor || undefined;
+    if (!cursor) {
+      done = true;
+      break;
+    }
+  }
+  ctx.ether.kv.put(`chunk:${step.gen}:${step.chunk}`, JSON.stringify(videos));
+  ctx.ether.kv.put(`folders:${step.gen}`, JSON.stringify(folders));
+  const next: Step = {
+    ...step,
+    chunk: step.chunk + 1,
+    cursor,
+    hash: hashVideos(step.hash ?? 0, videos),
+    videos: (step.videos ?? 0) + videos.length,
+  };
+  return done ? { ...next, phase: "index", chunks: next.chunk, chunk: 0, cursor: undefined } : next;
+}
+
+// indexStep matches the videos of one chunk and merges them into the
+// generation's buckets. Matching is remembered per guess across the chunks
+// of one sync in "seen:<gen>".
+function indexStep(ctx: PluginContext, step: Step): Step | "done" {
+  const raw = ctx.ether.kv.get(`chunk:${step.gen}:${step.chunk}`);
+  if (raw === null || step.chunk >= (step.chunks ?? 0)) return "done";
+  const videos = parse<Video[]>(raw, []);
+  const folders = parse<Folders>(ctx.ether.kv.get(`folders:${step.gen}`), {});
+  const seen = new Map(parse<[string, Match | null][]>(ctx.ether.kv.get(`seen:${step.gen}`), []));
+  const unmatched = parse<string[]>(ctx.ether.kv.get(`unmatched:${step.gen}`), []);
+  let unmatchedTotal = Number(ctx.ether.kv.get(`unmatchedTotal:${step.gen}`) || 0);
+  const touched = new Map<number, Bucket>();
+  const bucket = (n: number) => {
+    let b = touched.get(n);
+    if (!b) {
+      b = parse<Bucket>(ctx.ether.kv.get(`b:${step.gen}:${n}`), {});
+      touched.set(n, b);
+    }
+    return b;
+  };
+  for (const [id, parent, name, size] of videos) {
+    const path = pathOf(folders, parent);
+    if (path.some((f) => EXTRAS.test(f.trim()))) continue;
+    const g = identify(name, path);
     const m = match(ctx, g, seen);
-    const path = [...folders, f.name].join("/");
+    const full = [...path, name].join("/");
     if (!m) {
-      unmatched.push(path);
+      unmatchedTotal++;
+      if (unmatched.length < MAX_UNMATCHED) unmatched.push(full);
       continue;
     }
-    const key = `index:${m.type}:${m.tmdbId}`;
-    const slot = (byTitle[key] ||= { match: m, files: [] });
+    const key = titleKey(m.type, m.tmdbId);
+    const slot = (bucket(bucketOf(key))[key] ||= { match: m, files: [] });
     slot.files.push({
-      id: f.id,
-      name: releaseName(f.name, m, g),
-      size: f.size,
-      path,
+      id,
+      name: releaseName(name, m, g),
+      size,
+      path: full,
       ...(m.type === "series" && g.season !== undefined ? { season: g.season, episode: g.episode } : {}),
     });
   }
-  const previous = new Set(read<string[]>(ctx.ether.kv.list("index:")));
-  for (const [key, value] of Object.entries(byTitle)) {
-    ctx.ether.kv.put(key, JSON.stringify(value));
-    previous.delete(key);
-  }
-  for (const key of previous) ctx.ether.kv.delete(key);
-  const titles = Object.values(byTitle).map((v) => v.match);
-  ctx.ether.kv.put("titles", JSON.stringify(titles));
-  ctx.ether.kv.put("unmatched", JSON.stringify(unmatched.sort()));
-  ctx.ether.kv.put(
-    "synced",
-    JSON.stringify({
-      at: new Date().toISOString(),
-      videos: state.videos.length,
-      movies: titles.filter((t) => t.type === "movie").length,
-      shows: titles.filter((t) => t.type === "series").length,
-    }),
-  );
+  for (const [n, b] of touched) ctx.ether.kv.put(`b:${step.gen}:${n}`, JSON.stringify(b));
+  ctx.ether.kv.put(`seen:${step.gen}`, JSON.stringify([...seen]));
+  ctx.ether.kv.put(`unmatched:${step.gen}`, JSON.stringify(unmatched));
+  ctx.ether.kv.put(`unmatchedTotal:${step.gen}`, String(unmatchedTotal));
+  return { ...step, chunk: step.chunk + 1 };
 }
 
-function sync(ctx: PluginContext, continuation: unknown) {
-  const state: SyncState =
-    continuation && typeof continuation === "object" && "cursor" in (continuation as object)
-      ? parse<SyncState>(ctx.ether.kv.get("sync:state"), { folders: {}, videos: [] })
-      : { folders: {}, videos: [] };
-  const done = listStep(ctx, state);
-  if (!done) {
-    ctx.ether.kv.put("sync:state", JSON.stringify(state));
-    return { continueInMs: 0, continuation: { cursor: true }, progress: `${state.videos.length} videos read` };
+// publish makes a fully indexed generation current and drops the old one.
+function publish(ctx: PluginContext, step: Step, previous: Current | null, rematched: boolean) {
+  const all: Match[] = [];
+  for (let n = 0; n < BUCKETS; n++) {
+    const b = parse<Bucket>(ctx.ether.kv.get(`b:${step.gen}:${n}`), {});
+    for (const v of Object.values(b)) all.push(v.match);
   }
-  ctx.ether.kv.delete("sync:state");
-  // A changed download token (put.io rotates it when the password changes)
-  // is fetched again on the next play.
-  ctx.ether.secret.delete("downloadToken");
-  index(ctx, state);
-  return { done: true, progress: `${state.videos.length} videos read` };
+  ctx.ether.kv.put(`titles:${step.gen}`, JSON.stringify(all));
+  const unmatched = parse<string[]>(ctx.ether.kv.get(`unmatched:${step.gen}`), []);
+  const synced: Synced = {
+    at: new Date().toISOString(),
+    videos: step.videos ?? 0,
+    movies: all.filter((t) => t.type === "movie").length,
+    shows: all.filter((t) => t.type === "series").length,
+    unmatched: Number(ctx.ether.kv.get(`unmatchedTotal:${step.gen}`) || 0),
+  };
+  ctx.ether.kv.put("unmatched", JSON.stringify(unmatched.sort()));
+  ctx.ether.kv.put("synced", JSON.stringify(synced));
+  const matchedAt = rematched ? Date.now() : (previous?.matchedAt ?? Date.now());
+  const cur: Current = { gen: step.gen, hash: step.hash ?? 0, matchedAt, version: manifest.version };
+  ctx.ether.kv.put("current", JSON.stringify(cur));
+  for (const k of ["seen", "unmatched", "unmatchedTotal"]) ctx.ether.kv.delete(`${k}:${step.gen}`);
+  // The listing chunks and folders are only needed while matching.
+  for (const key of read<string[]>(ctx.ether.kv.list(`chunk:${step.gen}:`))) ctx.ether.kv.delete(key);
+  ctx.ether.kv.delete(`folders:${step.gen}`);
+  if (previous && previous.gen !== step.gen) dropGeneration(ctx, previous.gen);
+}
+
+// cleanStale removes every key of a generation that is neither current nor
+// the one being built: an interrupted sync's leftovers.
+function cleanStale(ctx: PluginContext, keep: number[]) {
+  for (const prefix of ["folders:", "chunk:", "b:", "titles:", "seen:", "unmatched:", "unmatchedTotal:"]) {
+    for (const key of read<string[]>(ctx.ether.kv.list(prefix))) {
+      const gen = Number(key.slice(prefix.length).split(":")[0]);
+      if (Number.isFinite(gen) && !keep.includes(gen)) ctx.ether.kv.delete(key);
+    }
+  }
+}
+
+// sync runs one job step. The first step lists, the following steps list
+// further pages, then match one chunk each, then publish. A rate limit
+// waits and resumes the same step instead of starting over.
+function sync(ctx: PluginContext, continuation: unknown) {
+  const prev = current(ctx);
+  let step = continuation as Step | undefined;
+  if (!step || (step.phase !== "list" && step.phase !== "index")) {
+    const gen = Math.max(prev?.gen ?? 0, Number(ctx.ether.kv.get("lastGen") || 0)) + 1;
+    ctx.ether.kv.put("lastGen", String(gen));
+    cleanStale(ctx, prev ? [prev.gen] : []);
+    step = { phase: "list", gen, chunk: 0 };
+  }
+  let next: Step | "done";
+  try {
+    if (step.phase === "list") {
+      next = listStep(ctx, step);
+      if (
+        next !== "done" &&
+        next.phase === "index" &&
+        prev &&
+        next.hash === prev.hash &&
+        prev.version === manifest.version
+      ) {
+        // Unchanged listing and plugin version: keep the current index
+        // unless it is due for a rematch.
+        if (Date.now() - prev.matchedAt < REMATCH_MS) {
+          dropGeneration(ctx, step.gen);
+          ctx.ether.secret.delete("downloadToken");
+          return { done: true, progress: `${next.videos ?? 0} videos read, unchanged` };
+        }
+      }
+    } else {
+      next = indexStep(ctx, step);
+    }
+  } catch (e) {
+    if (e instanceof PluginHttpError && e.code === "rate_limited") {
+      return { continueInMs: (e.retryAfterSeconds ?? 60) * 1000, continuation: step, progress: "Waiting for put.io" };
+    }
+    throw e;
+  }
+  if (next === "done") {
+    publish(ctx, step, prev, true);
+    // A changed download token (put.io rotates it when the password
+    // changes) is fetched again on the next play.
+    ctx.ether.secret.delete("downloadToken");
+    return { done: true, progress: `${step.videos ?? 0} videos read` };
+  }
+  const progress =
+    next.phase === "list" ? `${next.videos ?? 0} videos read` : `Matched part ${next.chunk} of ${next.chunks ?? 0}`;
+  return { continueInMs: 0, continuation: next, progress };
 }
 
 function titles(ctx: PluginContext): Match[] {
-  return parse<Match[]>(ctx.ether.kv.get("titles"), []);
+  const cur = current(ctx);
+  return cur ? parse<Match[]>(ctx.ether.kv.get(`titles:${cur.gen}`), []) : [];
+}
+
+function indexed(ctx: PluginContext, type: string, tmdbId: string): Entry[] {
+  const cur = current(ctx);
+  if (!cur) return [];
+  const key = titleKey(type, tmdbId);
+  return parse<Bucket>(ctx.ether.kv.get(`b:${cur.gen}:${bucketOf(key)}`), {})[key]?.files ?? [];
 }
 
 export function createPlugin(host?: EtherHost) {
@@ -54300,8 +54480,7 @@ export function createPlugin(host?: EtherHost) {
         const parts = req.id.match(/^tmdb:(\d+)(?::(\d+):(\d+))?$/);
         if (!parts) return { streams: [] };
         const type = req.type === "series" ? "series" : "movie";
-        const entry = parse<{ files: Entry[] } | null>(ctx.ether.kv.get(`index:${type}:${parts[1]}`), null);
-        const files = (entry?.files ?? []).filter(
+        const files = indexed(ctx, type, parts[1]).filter(
           (f) => type === "movie" || (f.season === Number(parts[2]) && f.episode === Number(parts[3])),
         );
         return {
@@ -54319,10 +54498,7 @@ export function createPlugin(host?: EtherHost) {
         };
       },
       view(req, ctx) {
-        const synced = parse<{ at: string; videos: number; movies: number; shows: number } | null>(
-          ctx.ether.kv.get("synced"),
-          null,
-        );
+        const synced = parse<Synced | null>(ctx.ether.kv.get("synced"), null);
         const unmatched = parse<string[]>(ctx.ether.kv.get("unmatched"), []);
         const size = 25;
         const last = Math.max(1, Math.ceil(unmatched.length / size));
@@ -54381,7 +54557,7 @@ export function createPlugin(host?: EtherHost) {
           data: {
             movies: String(synced?.movies ?? 0),
             shows: String(synced?.shows ?? 0),
-            unmatched: String(unmatched.length),
+            unmatched: String(synced?.unmatched ?? unmatched.length),
             ...Object.fromEntries(shown.map((p, i) => [`u${i}`, p])),
           },
         } as never;
