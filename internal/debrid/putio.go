@@ -40,10 +40,12 @@ import (
 // Media is read from /files/{id}/stream?oauth_token=<download token>. The
 // download token is put.io's media-only credential (the API accepts it only
 // on media endpoints); the OAuth token never leaves Ether. That URL
-// redirects to a put.io CDN host that serves byte ranges. put.io's CDN
-// refuses every URL without the download token, which opens every file in
-// the account, so Ether relays put.io media and never redirects a player
-// to it (directKind).
+// redirects to a put.io CDN host that serves byte ranges, and players follow
+// that redirect themselves, so the link is redirectable: with Media delivery
+// on Auto or Redirect a player reads put.io directly. put.io's CDN accepts
+// only URLs carrying the download token, which opens every file in the
+// account; an owner who shares Ether with people who should not hold it
+// sets Media delivery to Relay.
 const (
 	putioBase    = "https://api.put.io/v2"
 	putioLinkTTL = 6 * time.Hour
@@ -442,7 +444,7 @@ func (p *putio) Link(ctx context.Context, h Handle) (DirectLink, error) {
 	if size <= 0 {
 		size = h.Size
 	}
-	return DirectLink{URL: u, Size: size, Expires: p.opts.Now().Add(putioLinkTTL)}, nil
+	return DirectLink{URL: u, Size: size, Expires: p.opts.Now().Add(putioLinkTTL), redirectable: true}, nil
 }
 
 // Remove cancels a transfer Ether added that put.io has not finished. It

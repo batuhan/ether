@@ -315,10 +315,14 @@ and paste its token. put.io then works two ways.
   put.io directly: nothing is downloaded or transcoded.
 
 Playback reads the original file from put.io's CDN with byte ranges. With
-**Media delivery** on Auto or Redirect, a player can be sent to put.io
-directly instead of Ether relaying the bytes. The link carries put.io's
-download token, put.io's media-only credential for the whole account; Ether
-never hands players the OAuth token.
+**Media delivery** on Auto or Redirect, players fetch put.io directly instead
+of Ether relaying the bytes. Redirect sends every play there; Auto does so
+for remote viewers, and for viewers on your network or VPN only on an
+uncached start once put.io has served a redirected play in the past hour. The link a
+player receives carries put.io's download token, which opens every file in
+the account; Ether never hands players the OAuth token. If you share Ether
+with people who should not hold that token, set **Media delivery** to Relay:
+every byte then passes through Ether and the token stays on the server.
 
 ### Stremio addons as sources
 

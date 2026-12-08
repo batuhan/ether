@@ -176,8 +176,7 @@ func TestPutioLibrarySyncAndPlay(t *testing.T) {
 		t.Fatalf("show state %s", data)
 	}
 
-	// Play: the movie's file becomes a put.io payload Ether relays; its link
-	// carries the account-wide download token, so it is never redirectable.
+	// Play: the movie's file becomes a put.io payload a player may fetch itself.
 	rels := a.fileSourceReleases(ctx, core.SearchRequest{Type: core.TypeMovie, ArrTitleKey: core.MovieKey(329865), Title: "Arrival", Year: 2016})
 	if len(rels) != 1 || !strings.HasPrefix(rels[0].GUID, "putio-file:") || rels[0].Size != 45000000000 {
 		t.Fatalf("releases %+v", rels)
@@ -194,7 +193,7 @@ func TestPutioLibrarySyncAndPlay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Kind != config.DebridPutio || p.FileID != "11" || p.URL != srv.URL+"/files/11/stream?oauth_token=putio-download" || p.Redirectable || p.InfoHash != "" {
+	if p.Kind != config.DebridPutio || p.FileID != "11" || p.URL != srv.URL+"/files/11/stream?oauth_token=putio-download" || !p.Redirectable || p.InfoHash != "" {
 		t.Fatalf("payload %+v", p)
 	}
 	// A forged release for a file the account does not list is refused.

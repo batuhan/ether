@@ -118,7 +118,7 @@ func TestPutioHeldTorrentPlaysFromItsFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dl.URL != srv.URL+"/files/502/stream?oauth_token=DLTOKEN" || dl.redirectable || dl.Expires.IsZero() || dl.Size != 1400000000 {
+	if dl.URL != srv.URL+"/files/502/stream?oauth_token=DLTOKEN" || !dl.redirectable || dl.Expires.IsZero() || dl.Size != 1400000000 {
 		t.Fatalf("link %+v", dl)
 	}
 	// The download token is read once, not per link.
@@ -160,9 +160,9 @@ func TestPutioUnheldTorrentIsCancelledNeverDeleted(t *testing.T) {
 	}
 }
 
-func TestPutioStaysOnTheServerAndRejectsABadToken(t *testing.T) {
-	if directKind(Payload{Kind: config.DebridPutio, Redirectable: true}) {
-		t.Fatal("a put.io link carries the account-wide download token and must stay on the server")
+func TestPutioIsRedirectableAndRejectsABadToken(t *testing.T) {
+	if !directKind(Payload{Kind: config.DebridPutio, Redirectable: true}) || directKind(Payload{Kind: config.DebridPutio}) {
+		t.Fatal("put.io links are redirectable only when the provider marks them")
 	}
 	f := &fakePutio{held: true}
 	srv := httptest.NewServer(f.handler(t))

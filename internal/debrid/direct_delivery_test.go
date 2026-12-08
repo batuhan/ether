@@ -89,10 +89,15 @@ func TestHTTPSourceDirectURL(t *testing.T) {
 			pl:   Payload{Kind: config.DebridTorBox, Provider: providerID, URL: signedURL, Expires: fresh, OnReplayEdge: true},
 		},
 		{
-			// put.io's CDN accepts only URLs carrying the account-wide
-			// download token, so a put.io link is never handed to a player.
+			// put.io's stream URL carries its download token and redirects
+			// to its CDN, which players follow themselves.
 			name: "put.io file link",
-			pl:   Payload{Kind: config.DebridPutio, Provider: "putio-0", URL: "https://s1-cdn77.put.io/x?oauth_token=dl&u=y", Expires: fresh, Redirectable: true},
+			pl:   Payload{Kind: config.DebridPutio, Provider: "putio-0", URL: "https://api.put.io/v2/files/11/stream?oauth_token=dl", Expires: fresh, Redirectable: true},
+			want: true, edge: "api.put.io",
+		},
+		{
+			name: "put.io link not marked redirectable",
+			pl:   Payload{Kind: config.DebridPutio, Provider: "putio-0", URL: "https://api.put.io/v2/files/11/stream?oauth_token=dl", Expires: fresh},
 		},
 		{
 			name: "other debrid provider",
@@ -169,8 +174,11 @@ func TestHTTPSourceDirectURL(t *testing.T) {
 				return
 			}
 			provider := "TorBox"
-			if tc.pl.Kind == config.DebridDebridge {
+			switch tc.pl.Kind {
+			case config.DebridDebridge:
 				provider = "Debridge"
+			case config.DebridPutio:
+				provider = "put.io"
 			}
 			want := core.DirectSourceLink{URL: tc.pl.URL, Provider: provider, Edge: tc.edge, Expires: tc.pl.Expires}
 			if got != want {
