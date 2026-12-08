@@ -113,7 +113,8 @@ function pickerDescription(source: CatalogueSource) {
   }
   if (source.group === "builtin" && source.enabled === false) return t("Manage in Integrations");
   if (source.group === "collection") return t("Choose a collection");
-  if (source.group === "arr") return source.mediaTypes[0] === "show" ? t("TV shows") : t("Movies");
+  if (source.group === "arr" || source.group === "putio")
+    return source.mediaTypes[0] === "show" ? t("TV shows") : t("Movies");
   return textOf(source.descriptor?.hint) || sourceOwner(source);
 }
 
@@ -210,9 +211,13 @@ export function NewLibraryDrawer({
         sources={[selected.id]}
         sourceNames={[sourceLabel(selected)]}
         allTitles={step === "all"}
-        initialName={selected.group === "arr" ? sourceName(selected) : undefined}
+        initialName={
+          selected.group === "arr" || selected.group === "putio" ? sourceName(selected) : undefined
+        }
         seed={new URLSearchParams({ type: selected.mediaTypes[0] ?? "movie" })}
-        onBack={() => setStep(selected.group === "arr" ? "source" : "narrow")}
+        onBack={() =>
+          setStep(selected.group === "arr" || selected.group === "putio" ? "source" : "narrow")
+        }
         onClose={onClose}
         onCreated={onCreated}
       />
@@ -237,7 +242,7 @@ export function NewLibraryDrawer({
     }
     if (source.group !== "plugin" || !source.pluginId) {
       setSelected(source);
-      setStep(source.group === "arr" ? "all" : "narrow");
+      setStep(source.group === "arr" || source.group === "putio" ? "all" : "narrow");
       return;
     }
     setBusy(true);
@@ -335,7 +340,7 @@ export function NewLibraryDrawer({
           {[
             { label: t("Included with Ether"), groups: ["builtin", "collection"] },
             { label: t("Lists and discovery"), groups: ["list"] },
-            { label: t("Integrations"), groups: ["arr"] },
+            { label: t("Integrations"), groups: ["arr", "putio"] },
             { label: t("Plugins"), groups: ["plugin", "stremio"] },
           ].map(({ label, groups }) => {
             if (!registry.data) return null;

@@ -51,7 +51,8 @@ export function TitlesComeFrom({
     (source) => !source.lastError && Boolean(catalogueCapNote(source)),
   );
   const plugin = ids.length === 1 ? attached[0] : undefined;
-  const arr = ids.some((id) => id.startsWith("arr:"));
+  // Radarr, Sonarr and put.io sources hold only the titles they have files for.
+  const arr = ids.some((id) => id.startsWith("arr:") || id.startsWith("putio:"));
   const arrSource = arr ? attached[0] : undefined;
   const refreshable = arrSource || attached.some((source) => source.parameters);
   const arrRunning = arrSource?.health === "loading";
@@ -176,7 +177,7 @@ export function TitlesComeFrom({
                 {sourceLabel(source)}:{" "}
                 {source.id === "tvdb"
                   ? tvdbSourceError(source.lastError)
-                  : source.group === "arr"
+                  : source.group === "arr" || source.group === "putio"
                     ? `${t("Sync failed")} — ${source.lastError === "Could not save changes" ? t("Could not save changes") : source.lastError}`
                     : source.lastError}
               </p>
@@ -241,6 +242,7 @@ export function TitlesComeFrom({
                     (source.enabled || ids.includes(source.id))
                   : source.group !== "plugin" &&
                     source.group !== "arr" &&
+                    source.group !== "putio" &&
                     !source.parameters &&
                     source.mediaTypes.includes(mediaType),
               )

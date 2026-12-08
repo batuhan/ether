@@ -42,6 +42,12 @@ export const FALLBACK_DEBRID_KINDS: DebridKindInfo[] = [
     allowed: true,
   },
   { kind: "debridge", label: "Debridge", needsBaseUrl: true, allowed: true },
+  {
+    kind: "putio",
+    label: "put.io",
+    tokenUrl: "https://app.put.io/settings/account/oauth/apps",
+    allowed: true,
+  },
 ];
 
 /** Server kinds win; an absent or empty list falls back. */

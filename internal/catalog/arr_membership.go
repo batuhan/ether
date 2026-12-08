@@ -8,7 +8,7 @@ import (
 )
 
 func arrLibrarySource(f core.Filter) string {
-	if len(f.CatalogueSources) == 1 && core.IsArrCatalogueSource(f.CatalogueSources[0]) {
+	if len(f.CatalogueSources) == 1 && core.IsFileCatalogueSource(f.CatalogueSources[0]) {
 		return f.CatalogueSources[0]
 	}
 	return ""
@@ -58,7 +58,7 @@ func (c *Catalog) ArrLibraryDownloaded(ctx context.Context, key core.RatingKey) 
 	downloaded := c.arrDownloadedFromSQL("t", source)
 	var one int
 	return c.db.QueryRowContext(ctx, "SELECT 1 FROM catalog_titles t WHERE t.key=? AND t.adult=0 AND EXISTS "+
-		"(SELECT 1 FROM libraries l WHERE l.deleted=0 AND l.source='catalogue' AND "+length+"=1 AND "+source+" LIKE 'arr:%' AND "+downloaded+")", key).Scan(&one) == nil
+		"(SELECT 1 FROM libraries l WHERE l.deleted=0 AND l.source='catalogue' AND "+length+"=1 AND "+"("+source+" LIKE 'arr:%' OR "+source+" LIKE 'putio:%') AND "+downloaded+")", key).Scan(&one) == nil
 }
 
 // ArrChildren lists the mirrored children reported downloaded by the supplied

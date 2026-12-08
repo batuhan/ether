@@ -89,6 +89,12 @@ func TestHTTPSourceDirectURL(t *testing.T) {
 			pl:   Payload{Kind: config.DebridTorBox, Provider: providerID, URL: signedURL, Expires: fresh, OnReplayEdge: true},
 		},
 		{
+			// put.io's CDN accepts only URLs carrying the account-wide
+			// download token, so a put.io link is never handed to a player.
+			name: "put.io file link",
+			pl:   Payload{Kind: config.DebridPutio, Provider: "putio-0", URL: "https://s1-cdn77.put.io/x?oauth_token=dl&u=y", Expires: fresh, Redirectable: true},
+		},
+		{
 			name: "other debrid provider",
 			pl:   Payload{Kind: config.DebridRealDebrid, Provider: providerID, URL: signedURL, Expires: fresh},
 		},

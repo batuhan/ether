@@ -59,7 +59,7 @@
     "meta": {
       "route": "/sources/debrid",
       "keywords": {
-        "source": "real-debrid torbox alldebrid premiumize debrid-link debridlink offcloud torrent"
+        "source": "real-debrid torbox alldebrid premiumize debrid-link debridlink offcloud putio put.io torrent"
       }
     }
   },
@@ -1572,7 +1572,7 @@
             "source": "Debrid"
           },
           "keywords": {
-            "source": "real-debrid realdebrid torbox alldebrid premiumize debrid-link debridlink offcloud torrent cached"
+            "source": "real-debrid realdebrid torbox alldebrid premiumize debrid-link debridlink offcloud putio put.io torrent cached"
           }
         },
         {

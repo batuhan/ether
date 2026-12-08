@@ -2675,6 +2675,18 @@ func (s *Service) Refresh(ctx context.Context, p Payload, force bool) (Payload, 
 			}
 		}
 	}
+	if p.putioFile() {
+		// A file in a put.io account has no torrent another provider could
+		// hold: it plays from that account or not at all.
+		if retry != nil {
+			return p, fmt.Errorf("debrid: %s is gone from put.io: %w", p.Name(), errors.Join(core.ErrArticleMissing, core.ErrOriginalLost))
+		}
+		joined := errors.Join(errs...)
+		if joined == nil {
+			joined = ErrNoProvider
+		}
+		return p, fmt.Errorf("debrid: refresh link for %s: %w (%v)", p.Name(), core.ErrSourceUnavailable, joined)
+	}
 	// Another provider may hold the same torrent.
 	entries := s.active()
 	held := s.accountTorrents(ctx, entries, p.InfoHash)
@@ -2733,6 +2745,9 @@ func (s *Service) Refresh(ctx context.Context, p Payload, force bool) (Payload, 
 // a media host refuses connections. It never treats a different signed URL
 // on the same host as a change of route.
 func (s *Service) alternateProvider(ctx context.Context, p Payload) (Payload, error) {
+	if p.putioFile() {
+		return p, core.ErrSourceUnavailable
+	}
 	entries := s.active()
 	if !core.IsReleaseHealthCheck(ctx) {
 		// Playback may move to another account when the current CDN fails.

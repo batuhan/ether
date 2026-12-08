@@ -394,7 +394,7 @@ func (s *StreamSources) SearchRescueWith(ctx context.Context, req core.SearchReq
 // streams are opened here at play time (their GUID names the plugin and
 // the stream); everything else is the inner indexer's.
 func (s *StreamSources) FetchNZB(ctx context.Context, r core.Release) ([]byte, error) {
-	if strings.HasPrefix(r.GUID, "arr-file:") && s.arrPrepare != nil {
+	if (strings.HasPrefix(r.GUID, "arr-file:") || strings.HasPrefix(r.GUID, "putio-file:")) && s.arrPrepare != nil {
 		return s.arrPrepare(ctx, r)
 	}
 	plugin, kind, ref, direct := directStream(r.GUID)

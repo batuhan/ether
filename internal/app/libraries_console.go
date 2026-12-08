@@ -681,7 +681,7 @@ func (c *librariesConsole) handler() http.Handler {
 			}
 		}
 		options := []libraries.CreateOption{libraries.WithMetadataSource(source)}
-		arr := slices.ContainsFunc(body.Sources, core.IsArrCatalogueSource)
+		arr := slices.ContainsFunc(body.Sources, core.IsFileCatalogueSource)
 		if arr && body.CollectionID > 0 {
 			libError(w, 400, "Choose one library source")
 			return
@@ -811,7 +811,7 @@ func (c *librariesConsole) handler() http.Handler {
 			}
 		}
 		if body.Sources != nil {
-			if slices.ContainsFunc(lib.Sources, core.IsArrCatalogueSource) || slices.ContainsFunc(*body.Sources, core.IsArrCatalogueSource) {
+			if slices.ContainsFunc(lib.Sources, core.IsFileCatalogueSource) || slices.ContainsFunc(*body.Sources, core.IsFileCatalogueSource) {
 				libError(w, 400, "This library keeps its original integration source")
 				return
 			}
@@ -1574,7 +1574,7 @@ func (c *librariesConsole) handleSync(w http.ResponseWriter, r *http.Request) {
 	}
 	if lib.Source != core.LibraryPlugin {
 		if lib.ArrBacked() {
-			c.app.requestArrSync(w, r, lib.Sources[0])
+			c.app.requestFileSourceSync(w, r, lib.Sources[0])
 			return
 		}
 		if len(lib.Sources) > 0 && c.app.catalog != nil {

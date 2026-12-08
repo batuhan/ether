@@ -21,7 +21,7 @@ import (
 const tvdbCatalogueLimit = 100
 
 func materializedCatalogueSource(id string) bool {
-	return id == "tvdb" || core.IsArrCatalogueSource(id) || strings.HasPrefix(id, "stremio:") || strings.HasPrefix(id, core.ListCatalogueSourcePrefix)
+	return id == "tvdb" || core.IsFileCatalogueSource(id) || strings.HasPrefix(id, "stremio:") || strings.HasPrefix(id, core.ListCatalogueSourcePrefix)
 }
 
 type forceCatalogueSyncKey struct{}
@@ -81,6 +81,13 @@ func (a *App) resolveCatalogueSource(ctx context.Context, id string) (catalogueS
 			return catalogueSourceRef{typ: connection.MediaType(), arr: connection}, nil
 		}
 		return catalogueSourceRef{}, errors.New("This connection no longer exists")
+	}
+	if core.IsPutioCatalogueSource(id) {
+		src, ok := a.putioSource(id)
+		if !ok {
+			return catalogueSourceRef{}, errors.New("This put.io account is not configured under Sources › Debrid")
+		}
+		return catalogueSourceRef{typ: src.media}, nil
 	}
 	parts := strings.SplitN(id, ":", 3)
 	if len(parts) != 3 || (parts[0] != "plugin" && parts[0] != "stremio") {
@@ -160,8 +167,8 @@ func (a *App) validateCatalogueSources(ctx context.Context, lib core.Library, id
 			return fmt.Errorf("duplicate catalogue source")
 		}
 		seen[id] = true
-		if core.IsArrCatalogueSource(id) && (len(ids) != 1 || lib.Source != core.LibraryCatalog) {
-			return errors.New("Choose one Radarr or Sonarr source for this library")
+		if core.IsFileCatalogueSource(id) && (len(ids) != 1 || lib.Source != core.LibraryCatalog) {
+			return errors.New("Choose one Radarr, Sonarr or put.io source for this library")
 		}
 		sourceType, err := a.catalogueSourceType(ctx, id)
 		if err != nil {
@@ -262,7 +269,7 @@ func (a *App) wireCatalogueSourcesWithArr(arrOptions arrCatalogueOptions) {
 		errCtx, cancel := context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
 		defer cancel()
 		key := core.CatalogueSourceStorageKey(id)
-		if core.IsArrCatalogueSource(id) {
+		if core.IsFileCatalogueSource(id) {
 			reason := err.Error()
 			if errors.Is(err, errArrCatalogueSave) {
 				reason = errArrCatalogueSave.Error()
@@ -338,8 +345,10 @@ func (a *App) wireCatalogueSourcesWithArr(arrOptions arrCatalogueOptions) {
 			}
 		}
 		var err error
-		arr := core.IsArrCatalogueSource(id)
-		if arr {
+		arr := core.IsFileCatalogueSource(id)
+		if core.IsPutioCatalogueSource(id) {
+			err = a.syncPutioCatalogue(ctx, id)
+		} else if arr {
 			mu.Lock()
 			pass := arrPasses[id]
 			delete(arrPasses, id)
